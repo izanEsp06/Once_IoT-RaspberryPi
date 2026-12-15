@@ -33,6 +33,7 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now rpi-iot.service
 sudo systemctl restart rpi-iot.service
+wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0 || true
 
 echo ""
 echo "=== Instalacion completada ==="

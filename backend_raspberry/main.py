@@ -11,19 +11,30 @@ import adafruit_dht
 
 app = FastAPI(title="Once IoT API", version="1.0.0")
 
-# --- 1. Hardware GPIO ---
+# ==============================================================================
+# 1. CONFIGURACIÓN DE PINES GPIO (Numeración BCM)
+# ==============================================================================
+GPIO_LED_VERDE = TUGPIO_VERDE
+GPIO_LED_AMARILLO = TUGPIO_AMARILLO
+GPIO_LED_ROJO = TUGPIO_ROJO
+GPIO_LED_BLANCO = TUGPIO_BLANCO
+
+GPIO_DHT11 = TUGPIO_DHT
+GPIO_ULTRA_TRIG = TUGPIO_TRIG
+GPIO_ULTRA_ECHO = TUGPIO_ECHO
+# ==============================================================================
+
 leds = {
-    "verde": LED(17),
-    "amarillo": LED(27),
-    "rojo": LED(22),
-    "blanco": LED(23)
+    "verde": LED(GPIO_LED_VERDE),
+    "amarillo": LED(GPIO_LED_AMARILLO),
+    "rojo": LED(GPIO_LED_ROJO),
+    "blanco": LED(GPIO_LED_BLANCO)
 }
 
-# Sensor azul DHT11 en GPIO 4
-dht_device = adafruit_dht.DHT11(board.D4, use_pulseio=False)
+dht_device = adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"), use_pulseio=False)
 
 try:
-    sensor_distancia = DistanceSensor(echo=25, trigger=24, max_distance=4.0)
+    sensor_distancia = DistanceSensor(echo=GPIO_ULTRA_ECHO, trigger=GPIO_ULTRA_TRIG, max_distance=4.0)
 except Exception:
     sensor_distancia = None
 
@@ -65,19 +76,19 @@ def registrar_evento(led_nombre: str, accion: str):
 def obtener_dispositivos_con_estadisticas(temp, hum, dist_cm):
     dispositivos = [
         {
-            "nombre": "Sensor Temperatura DHT11 (GPIO 4)",
+            "nombre": f"Sensor Temperatura DHT11 (GPIO {GPIO_DHT11})",
             "tipo": "Sensor Ambiental",
             "valor": f"{temp} °C" if temp is not None else "Sin lectura",
             "activo": temp is not None
         },
         {
-            "nombre": "Sensor Humedad DHT11 (GPIO 4)",
+            "nombre": f"Sensor Humedad DHT11 (GPIO {GPIO_DHT11})",
             "tipo": "Sensor Ambiental",
             "valor": f"{hum} %" if hum is not None else "Sin lectura",
             "activo": hum is not None
         },
         {
-            "nombre": "Sensor Distancia HC-SR04 (GPIO 24/25)",
+            "nombre": f"Sensor Distancia HC-SR04 (GPIO {GPIO_ULTRA_TRIG}/{GPIO_ULTRA_ECHO})",
             "tipo": "Sensor Ultrasonidos",
             "valor": f"{dist_cm} cm" if dist_cm is not None else "Sin lectura",
             "activo": dist_cm is not None
