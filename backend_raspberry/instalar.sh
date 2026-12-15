@@ -16,12 +16,13 @@ python3 -m venv venv
 sudo tee /etc/systemd/system/rpi-iot.service > /dev/null <<EOF
 [Unit]
 Description=Servidor Domotica y Musica Raspberry Pi
-After=network-online.target
+After=network-online.target sound.target bluetooth.target
 Wants=network-online.target
 
 [Service]
 User=$USER
 WorkingDirectory=$HOME/rpi_domotica
+Environment=XDG_RUNTIME_DIR=/run/user/$(id -u)
 ExecStart=$HOME/rpi_domotica/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
 Restart=always
 
@@ -31,8 +32,8 @@ EOF
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now rpi-iot.service
+sudo systemctl restart rpi-iot.service
 
 echo ""
 echo "=== Instalacion completada ==="
 echo "IP de la Raspberry Pi: $(hostname -I | awk '{print $1}')"
-echo "Recuerda configurar salida de audio HDMI en: sudo raspi-config -> System Options -> Audio"

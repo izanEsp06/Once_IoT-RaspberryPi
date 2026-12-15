@@ -19,8 +19,8 @@ leds = {
     "blanco": LED(23)
 }
 
-# Cambia DHT22 por DHT11 si el sensor es el azul
-dht_device = adafruit_dht.DHT22(board.D4, use_pulseio=False)
+# Sensor azul DHT11 en GPIO 4
+dht_device = adafruit_dht.DHT11(board.D4, use_pulseio=False)
 
 try:
     sensor_distancia = DistanceSensor(echo=25, trigger=24, max_distance=4.0)
@@ -65,13 +65,13 @@ def registrar_evento(led_nombre: str, accion: str):
 def obtener_dispositivos_con_estadisticas(temp, hum, dist_cm):
     dispositivos = [
         {
-            "nombre": "Sensor Temperatura (GPIO 4)",
+            "nombre": "Sensor Temperatura DHT11 (GPIO 4)",
             "tipo": "Sensor Ambiental",
             "valor": f"{temp} °C" if temp is not None else "Sin lectura",
             "activo": temp is not None
         },
         {
-            "nombre": "Sensor Humedad (GPIO 4)",
+            "nombre": "Sensor Humedad DHT11 (GPIO 4)",
             "tipo": "Sensor Ambiental",
             "valor": f"{hum} %" if hum is not None else "Sin lectura",
             "activo": hum is not None

@@ -84,7 +84,7 @@ Tomando como referencia la regleta de 40 pines con los puertos USB orientados ha
 | **LED Amarillo** | Ánodo (`+`) / Cátodo (`-`) | Pin 13 / Pin 14 | `GPIO 27` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
 | **LED Rojo** | Ánodo (`+`) / Cátodo (`-`) | Pin 15 / Pin 20 | `GPIO 22` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
 | **LED Blanco** | Ánodo (`+`) / Cátodo (`-`) | Pin 16 / Pin 25 | `GPIO 23` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
-| **Sensor DHT11 / DHT22** | `VCC` / `DATA` / `GND` | Pin 1 / Pin 7 / Pin 6 | `3.3V` / `GPIO 4` / `GND` | Si es sensor de 4 pines suelto, incluir resistencia *pull-up* de $10\,\text{k}\Omega$ entre `VCC` y `DATA` |
+| **Sensor DHT11** | `VCC` / `DATA` / `GND` | Pin 1 / Pin 7 / Pin 6 | `3.3V` / `GPIO 4` / `GND` | Si es sensor de 4 pines suelto, incluir resistencia *pull-up* de $10\,\text{k}\Omega$ entre `VCC` y `DATA` |
 | **Sensor HC-SR04** | `VCC` / `TRIG` / `GND` | Pin 2 / Pin 18 / Pin 30 | `5V` / `GPIO 24` / `GND` | Alimentación y señal de disparo directo |
 | **Sensor HC-SR04** | `ECHO` | Pin 22 | `GPIO 25` | `ECHO` $\rightarrow$ $1\,\text{k}\Omega$ $\rightarrow$ **Pin 22** + $2\,\text{k}\Omega$ a `GND` |
 
@@ -157,7 +157,7 @@ leds = {
 }
 
 # Sustituir DHT22 por DHT11 si se emplea el sensor azul
-dht_device = adafruit_dht.DHT22(board.D4, use_pulseio=False)
+dht_device = adafruit_dht.DHT11(board.D4, use_pulseio=False)
 
 try:
     sensor_distancia = DistanceSensor(echo=25, trigger=24, max_distance=4.0)
