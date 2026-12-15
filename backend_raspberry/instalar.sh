@@ -3,7 +3,7 @@ set -e
 
 echo "=== Instalando servidor Once IoT en Raspberry Pi ==="
 sudo apt update
-sudo apt install -y python3-pip python3-venv libgpiod-dev mpv
+sudo apt install -y python3-pip python3-venv python3-dev swig liblgpio-dev libgpiod-dev mpv
 
 mkdir -p ~/rpi_domotica
 cp main.py requirements.txt ~/rpi_domotica/
