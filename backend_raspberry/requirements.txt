@@ -2,6 +2,7 @@ fastapi
 uvicorn
 gpiozero
 lgpio
-psutil
+gpiod>=2.2.2,<3
 adafruit-circuitpython-dht
+psutil
 yt-dlp
