@@ -14,14 +14,14 @@ app = FastAPI(title="Once IoT API", version="1.0.0")
 # ==============================================================================
 # 1. CONFIGURACIÓN DE PINES GPIO (Numeración BCM)
 # ==============================================================================
-GPIO_LED_VERDE = TUGPIO_VERDE
-GPIO_LED_AMARILLO = TUGPIO_AMARILLO
-GPIO_LED_ROJO = TUGPIO_ROJO
-GPIO_LED_BLANCO = TUGPIO_BLANCO
+GPIO_LED_VERDE = 17
+GPIO_LED_AMARILLO = 27
+GPIO_LED_ROJO = 23
+GPIO_LED_BLANCO = 22
 
-GPIO_DHT11 = TUGPIO_DHT
-GPIO_ULTRA_TRIG = TUGPIO_TRIG
-GPIO_ULTRA_ECHO = TUGPIO_ECHO
+GPIO_DHT11 = 4
+GPIO_ULTRA_TRIG = 5
+GPIO_ULTRA_ECHO = 6
 # ==============================================================================
 
 leds = {
