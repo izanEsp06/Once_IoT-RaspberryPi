@@ -1,0 +1,783 @@
+package com.example.once_iot
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+// Paleta oficial Talento Digital · Fundación ONCE
+val OnceRed = Color(0xFFD90416)
+val TalentoAnthracite = Color(0xFF4A4A4A)
+val TalentoYellow = Color(0xFFFFD600)
+val TalentoGreen = Color(0xFF00A651)
+val TalentoBlue = Color(0xFF0088CE)
+
+// Superficies Modo Claro
+val CardLightBg = Color(0xFFF7F8FA)
+val CardBorderLight = Color(0xFFE2E5EC)
+
+// Superficies Modo Oscuro
+val DarkBg = Color(0xFF121316)
+val CardDarkBg = Color(0xFF1E2026)
+val CardBorderDark = Color(0xFF2E323C)
+val TextDarkPrimary = Color(0xFFF2F4F7)
+
+private val TalentoLightColorScheme = lightColorScheme(
+    primary = OnceRed,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFEBEE),
+    onPrimaryContainer = OnceRed,
+    secondary = TalentoBlue,
+    onSecondary = Color.White,
+    tertiary = TalentoGreen,
+    background = Color.White,
+    onBackground = TalentoAnthracite,
+    surface = CardLightBg,
+    onSurface = TalentoAnthracite,
+    surfaceVariant = Color(0xFFECEFF4),
+    onSurfaceVariant = Color(0xFF666666),
+    outline = CardBorderLight
+)
+
+private val TalentoDarkColorScheme = darkColorScheme(
+    primary = OnceRed,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF4A1016),
+    onPrimaryContainer = Color(0xFFFFB3B8),
+    secondary = TalentoBlue,
+    onSecondary = Color.White,
+    tertiary = TalentoGreen,
+    background = DarkBg,
+    onBackground = TextDarkPrimary,
+    surface = CardDarkBg,
+    onSurface = TextDarkPrimary,
+    surfaceVariant = Color(0xFF282B33),
+    onSurfaceVariant = Color(0xFFA0A6B1),
+    outline = CardBorderDark
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val esModoOscuro = isSystemInDarkTheme()
+            val esquemaColores = if (esModoOscuro) TalentoDarkColorScheme else TalentoLightColorScheme
+
+            MaterialTheme(colorScheme = esquemaColores) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    DashboardScreen(esModoOscuro = esModoOscuro)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DashboardScreen(esModoOscuro: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("rpi_prefs", Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+
+    val textoPrincipal = MaterialTheme.colorScheme.onBackground
+    val textoSecundario = MaterialTheme.colorScheme.onSurfaceVariant
+    val fondoApp = MaterialTheme.colorScheme.background
+    val bordeTarjeta = MaterialTheme.colorScheme.outline
+
+    var ipInput by remember { mutableStateOf("") }
+    var ipActiva by remember { mutableStateOf("") }
+    var intentoTrigger by remember { mutableIntStateOf(0) }
+
+    var estado by remember { mutableStateOf<EstadoResponse?>(null) }
+    var conectando by remember { mutableStateOf(false) }
+    var conectado by remember { mutableStateOf(false) }
+    var errorConexion by remember { mutableStateOf<String?>(null) }
+    var ultimoComandoVoz by remember { mutableStateOf<String?>(null) }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val textoReconocido = matches?.firstOrNull()
+            if (!textoReconocido.isNullOrBlank() && ipActiva.isNotBlank()) {
+                ultimoComandoVoz = textoReconocido
+                scope.launch {
+                    try {
+                        RetrofitClient.getApi(ipActiva).reproducirMusica(CancionRequest(textoReconocido))
+                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "Error enviando canción a la Pi", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    fun abrirMicrofono() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES"))
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Di: Ponme la canción...")
+        }
+        try {
+            voiceLauncher.launch(intent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Reconocimiento de voz no disponible", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) {
+            abrirMicrofono()
+        } else {
+            Toast.makeText(context, "Permiso de micrófono denegado", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(ipActiva, intentoTrigger) {
+        if (ipActiva.isBlank()) {
+            conectando = false
+            conectado = false
+            errorConexion = null
+            return@LaunchedEffect
+        }
+
+        conectando = true
+        conectado = false
+        errorConexion = null
+
+        while (true) {
+            try {
+                val res = RetrofitClient.getApi(ipActiva).getEstado()
+                estado = res
+                conectando = false
+                conectado = true
+                errorConexion = null
+            } catch (_: Exception) {
+                conectando = false
+                conectado = false
+                errorConexion = "Sin conexión con $ipActiva:8000"
+            }
+            delay(3000)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(fondoApp)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // Barra superior con los 4 colores de Talento Digital
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+        ) {
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoYellow))
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoGreen))
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoBlue))
+            Box(Modifier.weight(1f).fillMaxHeight().background(OnceRed))
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Cabecera estilo Talento Digital · Fundación ONCE
+            item {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = buildAnnotatedString {
+                                    withStyle(SpanStyle(color = textoPrincipal, fontWeight = FontWeight.Bold)) {
+                                        append("talento ")
+                                    }
+                                    withStyle(SpanStyle(color = OnceRed, fontWeight = FontWeight.Bold)) {
+                                        append("digital")
+                                    }
+                                },
+                                fontSize = 26.sp
+                            )
+                            Text(
+                                text = "Fundación ONCE · Control Raspberry Pi",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textoSecundario
+                            )
+                        }
+                        TrebolLogoBadge(arcColor = if (esModoOscuro) Color(0xFFB0B5C0) else TalentoAnthracite)
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(thickness = 2.dp, color = OnceRed)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = ipInput,
+                            onValueChange = { ipInput = it },
+                            label = { Text("IP Raspberry Pi") },
+                            placeholder = { Text("Ej: 192.168.1.50", color = textoSecundario) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = OnceRed,
+                                focusedLabelColor = OnceRed,
+                                unfocusedBorderColor = textoSecundario.copy(alpha = 0.5f),
+                                focusedTextColor = textoPrincipal,
+                                unfocusedTextColor = textoPrincipal,
+                                cursorColor = OnceRed
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            enabled = !conectando,
+                            onClick = {
+                                val limpia = ipInput.trim()
+                                if (limpia.isEmpty()) {
+                                    Toast.makeText(context, "Introduce la IP de la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    prefs.edit().putString("rpi_ip", limpia).apply()
+                                    ipActiva = limpia
+                                    intentoTrigger++
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = OnceRed,
+                                disabledContainerColor = OnceRed.copy(alpha = 0.6f),
+                                disabledContentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                        ) {
+                            Text(
+                                text = if (conectando) "Conectando..." else "Conectar",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (conectando || conectado || errorConexion != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        when {
+                            conectando -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = TalentoBlue
+                                    )
+                                    Text(
+                                        text = "Conectando con $ipActiva...",
+                                        color = TalentoBlue,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            conectado -> {
+                                Text(
+                                    text = "● Conectado a $ipActiva:8000",
+                                    color = TalentoGreen,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            errorConexion != null -> {
+                                Text(
+                                    text = errorConexion!!,
+                                    color = OnceRed,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Control de los 4 LEDs (Verde, Amarillo, Rojo, Blanco)
+            item {
+                BrandCard {
+                    Text(
+                        text = "Control de LEDs",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = textoPrincipal
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val ledsMap = estado?.leds ?: linkedMapOf(
+                        "verde" to false,
+                        "amarillo" to false,
+                        "rojo" to false,
+                        "blanco" to false
+                    )
+                    ledsMap.forEach { (nombre, encendido) ->
+                        val colorLed = when (nombre.lowercase()) {
+                            "verde" -> TalentoGreen
+                            "amarillo" -> TalentoYellow
+                            "rojo" -> OnceRed
+                            "blanco" -> Color.White
+                            else -> TalentoBlue
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(if (encendido) colorLed else colorLed.copy(alpha = 0.25f))
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = if (nombre.lowercase() == "blanco") textoSecundario else colorLed,
+                                            shape = CircleShape
+                                        )
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "LED ${nombre.replaceFirstChar { it.uppercase() }}",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = textoPrincipal
+                                )
+                            }
+                            Switch(
+                                checked = encendido,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = if (nombre.lowercase() == "blanco" && esModoOscuro) DarkBg else Color.White,
+                                    checkedTrackColor = if (nombre.lowercase() == "blanco") {
+                                        if (esModoOscuro) Color(0xFFE0E0E0) else TalentoAnthracite
+                                    } else colorLed,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = if (esModoOscuro) Color(0xFF3A3F4B) else Color(0xFFD0D5DD)
+                                ),
+                                onCheckedChange = { nuevoEstado ->
+                                    if (ipActiva.isBlank()) {
+                                        Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                        return@Switch
+                                    }
+                                    val accion = if (nuevoEstado) "on" else "off"
+                                    scope.launch {
+                                        try {
+                                            RetrofitClient.getApi(ipActiva).cambiarLed(nombre, accion)
+                                            estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                        } catch (_: Exception) { }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Música por voz (YouTube HDMI)
+            item {
+                BrandCard {
+                    Text(
+                        text = "Música por Voz (YouTube HDMI)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = textoPrincipal
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    val cancion = estado?.cancion_actual
+                    Text(
+                        text = if (!cancion.isNullOrBlank()) "Sonando: $cancion" else "En reposo",
+                        color = if (!cancion.isNullOrBlank()) TalentoGreen else textoSecundario,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+
+                    if (ultimoComandoVoz != null) {
+                        Text(
+                            text = "Última voz: \"$ultimoComandoVoz\"",
+                            fontSize = 12.sp,
+                            color = textoSecundario
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
+                            onClick = {
+                                if (ipActiva.isBlank()) {
+                                    Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                val permiso = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                )
+                                if (permiso == PackageManager.PERMISSION_GRANTED) {
+                                    abrirMicrofono()
+                                } else {
+                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        ) {
+                            Text("Pedir Canción", fontWeight = FontWeight.Bold)
+                        }
+
+                        OutlinedButton(
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.5.dp, textoPrincipal.copy(alpha = 0.7f)),
+                            onClick = {
+                                if (ipActiva.isBlank()) return@OutlinedButton
+                                scope.launch {
+                                    try {
+                                        RetrofitClient.getApi(ipActiva).pararMusica()
+                                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                    } catch (_: Exception) { }
+                                }
+                            }
+                        ) {
+                            Text("Parar", color = textoPrincipal, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Sensores ambientales con colores del logo
+            item {
+                BrandCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        val temp = estado?.sensor?.temperatura?.let { "$it °C" } ?: "-- °C"
+                        val hum = estado?.sensor?.humedad?.let { "$it %" } ?: "-- %"
+                        val dist = estado?.sensor?.distancia_cm?.let { "$it cm" } ?: "-- cm"
+
+                        SensorMetricCol("Temperatura", temp, OnceRed)
+                        SensorMetricCol("Humedad", hum, TalentoBlue)
+                        SensorMetricCol("Distancia", dist, TalentoGreen)
+                    }
+                }
+            }
+
+            // Dispositivos y Estadísticas
+            item {
+                BrandCard {
+                    Text(
+                        text = "Dispositivos y Estadísticas",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = textoPrincipal
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val listaDisp = estado?.dispositivos ?: emptyList()
+                    if (listaDisp.isEmpty()) {
+                        Text(
+                            text = when {
+                                ipActiva.isBlank() -> "Introduce una IP arriba para ver los dispositivos."
+                                conectando -> "Buscando dispositivos en la Raspberry Pi..."
+                                else -> "Esperando conexión con la Raspberry Pi..."
+                            },
+                            color = textoSecundario,
+                            fontSize = 14.sp
+                        )
+                    } else {
+                        listaDisp.forEach { disp ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = disp.nombre,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = textoPrincipal
+                                    )
+                                    Text(
+                                        text = disp.tipo,
+                                        fontSize = 12.sp,
+                                        color = textoSecundario
+                                    )
+                                }
+                                Text(
+                                    text = disp.valor,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (disp.activo) TalentoGreen else textoSecundario
+                                )
+                            }
+                            HorizontalDivider(color = bordeTarjeta)
+                        }
+                    }
+                }
+            }
+
+            // Sistema Raspberry Pi (CPU, RAM, Disco)
+            item {
+                BrandCard {
+                    Text(
+                        text = "Sistema Raspberry Pi",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = textoPrincipal
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val sys = estado?.sistema
+                    if (sys != null) {
+                        RecursoBarra("CPU", sys.cpu_porcentaje, "${sys.cpu_porcentaje}%", OnceRed)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        RecursoBarra("RAM", sys.ram_porcentaje, "${sys.ram_porcentaje}%", TalentoBlue)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val pctDisco = ((sys.disco_total_gb - sys.disco_libre_gb) / sys.disco_total_gb) * 100f
+                        RecursoBarra(
+                            "Disco Libre",
+                            pctDisco,
+                            "${sys.disco_libre_gb} GB libres / ${sys.disco_total_gb} GB",
+                            TalentoYellow
+                        )
+                    } else {
+                        Text("Esperando datos del sistema...", color = textoSecundario)
+                    }
+                }
+            }
+
+            // Historial de LEDs
+            item {
+                Text(
+                    text = "Historial de LEDs",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = textoPrincipal
+                )
+            }
+
+            val listaHistorial = estado?.historial ?: emptyList()
+            if (listaHistorial.isEmpty()) {
+                item {
+                    Text("Sin registros todavía.", color = textoSecundario, fontSize = 14.sp)
+                }
+            } else {
+                items(listaHistorial) { log ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, bordeTarjeta)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "LED ${log.led.uppercase()}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = textoPrincipal
+                                )
+                                Text(log.fecha, fontSize = 12.sp, color = textoSecundario)
+                            }
+                            val colorEstado = if (log.accion == "ENCENDIDO") TalentoGreen else OnceRed
+                            Text(log.accion, color = colorEstado, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BrandCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun TrebolLogoBadge(arcColor: Color) {
+    Canvas(modifier = Modifier.size(50.dp)) {
+        val w = size.width
+        val h = size.height
+        val center = Offset(w / 2f, h / 2f)
+        val strokeAncho = w * 0.085f
+
+        rotate(degrees = 45f, pivot = center) {
+            val armLength = w * 0.27f
+            val armThickness = w * 0.145f
+            val gap = w * 0.015f
+            val corner = CornerRadius(armThickness / 2f, armThickness / 2f)
+
+            drawRoundRect(
+                color = TalentoYellow,
+                topLeft = Offset(center.x - armLength - gap, center.y - armThickness / 2f),
+                size = Size(armLength, armThickness),
+                cornerRadius = corner
+            )
+            drawRoundRect(
+                color = TalentoGreen,
+                topLeft = Offset(center.x - armThickness / 2f, center.y - armLength - gap),
+                size = Size(armThickness, armLength),
+                cornerRadius = corner
+            )
+            drawRoundRect(
+                color = TalentoBlue,
+                topLeft = Offset(center.x - armThickness / 2f, center.y + gap),
+                size = Size(armThickness, armLength),
+                cornerRadius = corner
+            )
+            drawRoundRect(
+                color = OnceRed,
+                topLeft = Offset(center.x + gap, center.y - armThickness / 2f),
+                size = Size(armLength, armThickness),
+                cornerRadius = corner
+            )
+        }
+
+        val radius = w * 0.44f
+        drawArc(
+            color = arcColor,
+            startAngle = 48f,
+            sweepAngle = 312f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = strokeAncho * 0.65f, cap = StrokeCap.Round)
+        )
+
+        drawCircle(
+            color = arcColor,
+            radius = strokeAncho * 0.72f,
+            center = Offset(
+                x = center.x + radius * 0.84f,
+                y = center.y + radius * 0.46f
+            )
+        )
+    }
+}
+
+@Composable
+fun SensorMetricCol(titulo: String, valor: String, acento: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(titulo, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(valor, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = acento)
+    }
+}
+
+@Composable
+fun RecursoBarra(titulo: String, porcentaje: Float, textoDetalle: String, colorBarra: Color) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                titulo,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(textoDetalle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = { (porcentaje / 100f).coerceIn(0f, 1f) },
+            color = colorBarra,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(CircleShape)
+        )
+    }
+}
