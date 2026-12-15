@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+gpiozero
+lgpio
+psutil
+adafruit-circuitpython-dht
+yt-dlp
