@@ -61,7 +61,7 @@ interface RpiApi {
     )
 
     @POST("alarma/{accion}")
-    suspend fun controlarAlarma(@Path("accion") accion: String)
+    suspend fun controlarAlarma(@Path("accion") accion: String): Map<String, Boolean>
 
     @POST("reproducir")
     suspend fun reproducirMusica(@Body request: CancionRequest)

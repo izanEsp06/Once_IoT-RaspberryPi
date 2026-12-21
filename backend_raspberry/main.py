@@ -22,7 +22,7 @@ GPIO_LED_BLANCO = 22
 GPIO_DHT11 = 4
 GPIO_ULTRA_TRIG = 5
 GPIO_ULTRA_ECHO = 6
-GPIO_PIR = 25  # Pin físico 18 (cámbialo si lo conectas a otro GPIO libre)
+GPIO_PIR = 25
 # ==============================================================================
 
 leds = {
@@ -63,13 +63,9 @@ def detener_sonido_alarma():
     alarma_sonando = False
     if proceso_alarma is not None:
         try:
-            proceso_alarma.terminate()
-            proceso_alarma.wait(timeout=2)
+            proceso_alarma.kill()
         except Exception:
-            try:
-                proceso_alarma.kill()
-            except Exception:
-                pass
+            pass
         proceso_alarma = None
 
 try:
