@@ -35,3 +35,151 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 └─────────────────────────────┘                                           │  • Audio mpv / PipeWire     │
                                                                           │  • Persistencia SQLite3     │
                                                                           └─────────────────────────────┘
+```
+
+1. **Capa de Presentación (Cliente Android):** Desarrollada en Kotlin con Jetpack Compose. Gestiona la conexión dinámica por dirección IP, captura comandos de voz para **LEDs** y **música** mediante el micrófono del smartphone y realiza sondeo periódico (*polling* cada **800 ms** mediante corrutinas) para actualizar en tiempo real la telemetría, la alarma PIR y el estado de los actuadores.
+2. **Capa de Control y Servicio (Servidor Raspberry Pi):** Implementada en Python mediante `FastAPI` y ejecutada sobre `Uvicorn` como servicio del sistema (`systemd`). Traduce las peticiones REST en señales eléctricas sobre los pines **GPIO**, monitoriza el **sensor PIR de movimiento**, consulta el sensor ambiental **DHT11** y el ultrasónico **HC-SR04**, audita los recursos del hardware e interfaces conectadas, gestiona la reproducción de audio de YouTube y la sirena de alarma mediante **`mpv`** sobre **PipeWire (HDMI / Bluetooth)** y persiste los eventos en una base de datos relacional **SQLite**.
+
+---
+
+## ✨ Funcionalidades del Sistema
+
+### 📱 Aplicación Móvil (Frontend Android)
+- **Gestión de Conexión Dinámica:** Campo de configuración de IP local con persistencia en `SharedPreferences` y retroalimentación visual de estado en tiempo real (*Conectando...*, *Conectado* o *Sin conexión*), evitando bloqueos en la interfaz.
+- **Control Individual y por Voz de Actuadores LED:** Interruptores independientes y sincronizados para el encendido y apagado de 4 diodos LED físicos (**Verde, Amarillo, Rojo y Blanco**), acompañados de indicadores luminosos de estado y un **botón de micrófono** para controlarlos por voz (por ejemplo: *"Enciende verde"*, *"Apaga rojo"* o *"Apaga todo"*).
+- **Sistema de Alarma PIR en Tiempo Real:** Tarjeta dedicada para **armar, desarmar y silenciar** la alarma de movimiento. Muestra el estado dinámico (*Desarmada*, *Armada · Vigilando movimiento* o *⚠ ¡INTRUSO DETECTADO! Alarma sonando*) e incluye el botón **Silenciar Alarma** cuando se dispara la alerta.
+- **Control Multimedia por Voz (Hands-Free):** Integración con el motor nativo de reconocimiento de voz de Android (`RecognizerIntent`) en español (`es-ES`) y gestión dinámica de permisos (`RECORD_AUDIO`) para solicitar canciones (*"Ponme la canción..."*) o detener la reproducción activa.
+- **Monitorización Ambiental y de Proximidad:** Visualización inmediata de **Temperatura (`°C`)**, **Humedad relativa (`%`)** mediante sensor **DHT11** y **Distancia (`cm`)** mediante sensor **HC-SR04**.
+- **Inventario de Dispositivos y Telemetría de Sistema:**
+    - Descubrimiento automático y listado en tiempo real de sensores ambientales, **sensor de movimiento PIR**, actuadores GPIO, periféricos conectados por **USB** (`lsusb`), dispositivos **Bluetooth** emparejados (`bluetoothctl`) y disponibilidad de salida de audio **HDMI** (`aplay`).
+    - Indicadores de carga del servidor Raspberry Pi (**porcentaje de uso de CPU**, **porcentaje de memoria RAM** y **almacenamiento libre/total en GB**).
+- **Auditoría e Historial Persistente:** Visualización cronológica de los últimos 15 eventos de conmutación de los LEDs con marca de tiempo exacta.
+- **Identidad Visual Corporativa Adaptativa:** Diseño bajo Material Design 3 basado en la paleta oficial de *Talento Digital · Fundación ONCE* (`#D90416`, `#4A4A4A`, `#FFD600`, `#00A651`, `#0088CE`), con logotipo vectorial dibujado mediante `Canvas` y adaptación automática al modo claro u oscuro del sistema operativo (`isSystemInDarkTheme()`).
+
+### 🍓 Nodo Embebido y Backend (Raspberry Pi)
+- **API REST Asíncrona:** Endpoints estructurados con validación de datos mediante `Pydantic`.
+- **Alarma Sonora con `mpv`:** Al detectar movimiento estando armada, el sensor **PIR (`MotionSensor`)** dispara una onda senoidal continua (`mpv --no-video av://lavfi:sine=frequency=1000`) totalmente compatible con **PipeWire / HDMI / Bluetooth**, evitando los errores de dispositivo ALSA (`-524`). Al desarmar o silenciar, el proceso se detiene al instante mediante `.kill()`.
+- **Abstracción de Hardware GPIO:** Control de salidas digitales y lectura de sensores compatible con Raspberry Pi 3/4/5 mediante `gpiozero` y el backend `lgpio`, con configuración centralizada de pines BCM en `main.py`.
+- **Motor Multimedia PipeWire (HDMI y Bluetooth):** Búsqueda automatizada de pistas de audio en YouTube (`yt-dlp`) y reproducción directa sin vídeo (`mpv --no-video`) integrada con la sesión gráfica de PipeWire (`XDG_RUNTIME_DIR`).
+- **Persistencia Ligera:** Registro transaccional de acciones en base de datos **SQLite** (`historial.db`) sin requerir motores externos.
+- **Alta Disponibilidad:** Despliegue automatizado mediante `instalar.sh` como demonio de sistema (`systemd`) con reinicio automático ante fallos y arranque desatendido al encender la placa.
+
+---
+
+## 🛠️ Stack Tecnológico
+
+| Capa | Tecnologías y Librerías |
+| :--- | :--- |
+| **Aplicación Móvil (Android)** | Kotlin, Jetpack Compose, Material Design 3, Retrofit 2, Gson Converter, Kotlin Coroutines, Android Speech API |
+| **Backend y API (Raspberry Pi)** | Python 3, FastAPI, Uvicorn, Pydantic, SQLite3, `psutil`, `systemd` |
+| **Hardware y Multimedia** | `gpiozero` (`LED`, `DistanceSensor`, `MotionSensor`), `lgpio`, `adafruit-circuitpython-dht` (DHT11), `mpv`, `alsa-utils`, `yt-dlp`, `PipeWire` |
+
+---
+
+## 🔌 Esquema de Conexión Hardware (GPIO)
+
+> ⚠️ **Advertencia de Seguridad Eléctrica:** Desconecta siempre la alimentación USB-C de la Raspberry Pi antes de manipular el cableado sobre los pines GPIO. Asimismo, el pin `ECHO` del sensor ultrasónico **HC-SR04** opera a lógica de `5V`, mientras que los pines GPIO de la Raspberry Pi toleran un máximo de `3.3V`. Es imprescindible intercalar un **divisor de tensión** ($1\,\text{k}\Omega$ + $2\,\text{k}\Omega$) para proteger el pin `ECHO`.
+
+Los números de GPIO (numeración BCM) son configurables directamente en la cabecera de `backend_raspberry/main.py`:
+
+| Componente | Pin en el Componente | GPIO (BCM) | Especificaciones de Montaje |
+| :--- | :--- | :--- | :--- |
+| **LED Verde** | Ánodo (`+`) / Cátodo (`-`) | `17` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
+| **LED Amarillo** | Ánodo (`+`) / Cátodo (`-`) | `27` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
+| **LED Rojo** | Ánodo (`+`) / Cátodo (`-`) | `23` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
+| **LED Blanco** | Ánodo (`+`) / Cátodo (`-`) | `22` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
+| **Sensor DHT11** | `VCC` / `DATA` / `GND` | `3.3V` / `4` / `GND` | Si es sensor suelto de 4 pines, incluir resistencia *pull-up* de $10\,\text{k}\Omega$ entre `VCC` y `DATA` |
+| **Sensor HC-SR04** | `VCC` / `TRIG` / `GND` | `5V` / `5` / `GND` | Alimentación y señal de disparo directo |
+| **Sensor HC-SR04** | `ECHO` | `6` | `ECHO` $\rightarrow$ $1\,\text{k}\Omega$ $\rightarrow$ `GPIO 6` + $2\,\text{k}\Omega$ a `GND` |
+| **Sensor PIR** | `VCC` / `OUT` / `GND` | `5V` (o `3.3V`) / `25` / `GND` | Configurado como `GPIO_PIR = 25` en `main.py` |
+
+---
+
+## 📂 Estructura del Proyecto
+
+```text
+Once_IoT/
+├── app/
+│   └── src/main/
+│       ├── AndroidManifest.xml                  # Permisos INTERNET, RECORD_AUDIO y tráfico HTTP local
+│       └── java/com/example/once_iot/
+│           ├── MainActivity.kt                  # UI Jetpack Compose, Alarma PIR, voz, temas y logo
+│           └── RpiNetwork.kt                    # Modelos de datos (DTOs), cliente Retrofit y endpoints
+├── backend_raspberry/
+│   ├── main.py                                  # Servidor FastAPI, GPIO (LEDs/DHT11/HC-SR04/PIR) y mpv
+│   ├── requirements.txt                         # Dependencias Python del backend
+│   └── instalar.sh                              # Script de instalación automática (alsa-utils y systemd)
+├── build.gradle.kts                             # Configuración de compilación y dependencias Android
+└── README.md                                    # Documentación técnica del sistema
+```
+
+---
+
+## 🚀 Despliegue Paso a Paso desde Cero
+
+### Parte 1: Instalación Automática en Raspberry Pi
+
+1. **Clonar el repositorio y ejecutar el instalador:**
+   ```bash
+   sudo apt update && sudo apt install -y git
+   git clone https://github.com/izanEsp06/Once_IoT-RaspberryPi.git
+   cd Once_IoT-RaspberryPi
+   sed -i 's/\r$//' backend_raspberry/instalar.sh
+   chmod +x backend_raspberry/instalar.sh
+   ./backend_raspberry/instalar.sh
+   ```
+   El script crea el entorno virtual en `~/rpi_domotica`, instala todas las dependencias (incluidos `mpv` y `alsa-utils`), configura el servicio `rpi-iot.service` con soporte para **PipeWire** (`XDG_RUNTIME_DIR`) y ajusta el volumen de salida al 100%.
+
+2. **Verificar el estado del servicio y obtener la IP local:**
+   ```bash
+   sudo systemctl status rpi-iot.service
+   hostname -I
+   ```
+
+3. **Salida de audio:**
+    - PipeWire enruta el audio (tanto la música de YouTube como la alarma PIR con `mpv`) automáticamente hacia el monitor **HDMI** conectado o hacia cualquier dispositivo **Bluetooth** emparejado desde el escritorio de Raspberry Pi OS.
+
+---
+
+### Parte 2: Compilación y Ejecución de la App Android
+
+1. Abre el proyecto **(Once IoT)** en **Android Studio** y espera a que Gradle sincronice todas las dependencias (`Retrofit` y `Gson`).
+2. Asegura que `AndroidManifest.xml` declara los permisos de red y micrófono, así como `android:usesCleartextTraffic="true"` dentro de `<application>` para permitir peticiones HTTP en red local.
+3. Ejecuta la aplicación en un emulador o dispositivo físico con **Run (`Shift + F10`)**, o genera el paquete de instalación desde **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
+4. Conecta el smartphone a la **misma red Wi-Fi** que la Raspberry Pi, introduce la IP obtenida con `hostname -I` y pulsa **Conectar**.
+
+---
+
+### Actualización Rápida desde GitHub
+
+Si has subido cambios nuevos a GitHub desde Android Studio (`git push`), puedes actualizar la Raspberry Pi en un solo comando:
+
+- **Solo cambios en `main.py`:**
+  ```bash
+  cd ~/Once_IoT-RaspberryPi && git checkout -- backend_raspberry/main.py && git pull && cp backend_raspberry/main.py ~/rpi_domotica/main.py && sudo systemctl restart rpi-iot.service
+  ```
+- **Cambios en dependencias o `instalar.sh`:**
+  ```bash
+  cd ~/Once_IoT-RaspberryPi && git pull && chmod +x backend_raspberry/instalar.sh && ./backend_raspberry/instalar.sh
+  ```
+
+---
+
+## 📡 Especificación de la API REST
+
+El servidor expone una documentación interactiva autogenerada en `http://<IP_RASPBERRY>:8000/docs` con los siguientes endpoints:
+
+| Método | Endpoint | Parámetros / Cuerpo | Respuesta / Función |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/estado-completo` | — | JSON con el estado booleano de los 4 LEDs, lecturas de sensores (DHT11 y HC-SR04), estado de la alarma (`alarma_armada`, `alarma_sonando`), telemetría (CPU/RAM/Disco), inventario de dispositivos e historial de eventos. |
+| `POST` | `/led/{nombre}/{estado}` | `nombre`: `verde`, `amarillo`, `rojo`, `blanco`<br>`estado`: `on`, `off` | Activa o desactiva el pin GPIO correspondiente y registra la operación en SQLite. |
+| `POST` | `/alarma/{accion}` | `accion`: `armar`, `desarmar`, `silenciar` | Controla el estado de la alarma PIR y detiene al instante el proceso `mpv` si está sonando. Devuelve `{"alarma_armada": bool, "alarma_sonando": bool}`. |
+| `POST` | `/reproducir` | JSON: `{"consulta": "título de canción"}` | Busca el término en YouTube y lanza la reproducción de audio mediante `mpv`. |
+| `POST` | `/parar-musica` | — | Finaliza el proceso de reproducción activo en la Raspberry Pi. |
+
+---
+
+## 🎓 Autoría y Contexto Académico
+
+- **Autores:** Izan Espinosa Servin, Yerai y Marcos
+- **Contexto:** Proyecto desarrollado en el marco del **Máster en Internet of Things (IoT)** de la **Universitat Politècnica de València (UPV)**, aplicando la línea gráfica de **Talento Digital · Fundación ONCE**.
