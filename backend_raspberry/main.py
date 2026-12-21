@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import subprocess
+import time
 from datetime import datetime
 from fastapi import FastAPI
 from pydantic import BaseModel
@@ -33,6 +34,9 @@ leds = {
 }
 
 dht_device = adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"), use_pulseio=False)
+ultima_temp = None
+ultima_hum = None
+ultima_lectura_dht = 0
 
 try:
     sensor_distancia = DistanceSensor(echo=GPIO_ULTRA_ECHO, trigger=GPIO_ULTRA_TRIG, max_distance=4.0)
@@ -249,16 +253,23 @@ def parar_musica():
 
 @app.get("/estado-completo")
 def obtener_estado():
-    global proceso_musica, cancion_actual
+    global proceso_musica, cancion_actual, ultima_temp, ultima_hum, ultima_lectura_dht
     if proceso_musica and proceso_musica.poll() is not None:
         cancion_actual = None
 
-    temp, hum = None, None
-    try:
-        temp = dht_device.temperature
-        hum = dht_device.humidity
-    except RuntimeError:
-        pass
+    ahora_ts = time.time()
+    if ahora_ts - ultima_lectura_dht >= 2.5:
+        try:
+            t = dht_device.temperature
+            h = dht_device.humidity
+            if t is not None and h is not None:
+                ultima_temp = t
+                ultima_hum = h
+        except RuntimeError:
+            pass
+        ultima_lectura_dht = ahora_ts
+
+    temp, hum = ultima_temp, ultima_hum
 
     dist_cm = None
     if sensor_distancia is not None:
