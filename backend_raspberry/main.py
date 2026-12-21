@@ -4,7 +4,7 @@ import subprocess
 from datetime import datetime
 from fastapi import FastAPI
 from pydantic import BaseModel
-from gpiozero import LED, DistanceSensor
+from gpiozero import LED, DistanceSensor, MotionSensor
 import psutil
 import board
 import adafruit_dht
@@ -22,6 +22,7 @@ GPIO_LED_BLANCO = 22
 GPIO_DHT11 = 4
 GPIO_ULTRA_TRIG = 5
 GPIO_ULTRA_ECHO = 6
+GPIO_PIR = 24  # Pin físico 18 (cámbialo si lo conectas a otro GPIO libre)
 # ==============================================================================
 
 leds = {
@@ -37,6 +38,45 @@ try:
     sensor_distancia = DistanceSensor(echo=GPIO_ULTRA_ECHO, trigger=GPIO_ULTRA_TRIG, max_distance=4.0)
 except Exception:
     sensor_distancia = None
+
+# --- 1.1 Alarma PIR ---
+alarma_armada = False
+alarma_sonando = False
+proceso_alarma = None
+
+def hacer_sonar_alarma():
+    global alarma_sonando, proceso_alarma
+    if not alarma_armada or alarma_sonando:
+        return
+    alarma_sonando = True
+    try:
+        proceso_alarma = subprocess.Popen(
+            ["speaker-test", "-t", "sine", "-f", "1000", "-l", "0"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+    except Exception as e:
+        print("Error al lanzar alarma:", e)
+
+def detener_sonido_alarma():
+    global alarma_sonando, proceso_alarma
+    alarma_sonando = False
+    if proceso_alarma is not None:
+        try:
+            proceso_alarma.terminate()
+            proceso_alarma.wait(timeout=2)
+        except Exception:
+            try:
+                proceso_alarma.kill()
+            except Exception:
+                pass
+        proceso_alarma = None
+
+try:
+    pir_sensor = MotionSensor(GPIO_PIR)
+    pir_sensor.when_motion = hacer_sonar_alarma
+except Exception:
+    pir_sensor = None
 
 # --- 2. Estado Multimedia ---
 proceso_musica = None
@@ -92,6 +132,12 @@ def obtener_dispositivos_con_estadisticas(temp, hum, dist_cm):
             "tipo": "Sensor Ultrasonidos",
             "valor": f"{dist_cm} cm" if dist_cm is not None else "Sin lectura",
             "activo": dist_cm is not None
+        },
+        {
+            "nombre": f"Sensor Movimiento PIR (GPIO {GPIO_PIR})",
+            "tipo": "Alarma Seguridad",
+            "valor": "ALERTA" if alarma_sonando else ("Armada" if alarma_armada else "Desarmada"),
+            "activo": alarma_armada or alarma_sonando
         }
     ]
 
@@ -162,6 +208,18 @@ def controlar_led(nombre: str, estado: str):
         leds[nombre].off()
         registrar_evento(nombre, "APAGADO")
     return {"led": nombre, "estado": estado}
+
+@app.post("/alarma/{accion}")
+def controlar_alarma(accion: str):
+    global alarma_armada
+    if accion == "armar":
+        alarma_armada = True
+    elif accion == "desarmar":
+        alarma_armada = False
+        detener_sonido_alarma()
+    elif accion == "silenciar":
+        detener_sonido_alarma()
+    return {"alarma_armada": alarma_armada, "alarma_sonando": alarma_sonando}
 
 @app.post("/reproducir")
 def reproducir_musica(datos: CancionRequest):
@@ -236,5 +294,7 @@ def obtener_estado():
         "sistema": sistema,
         "dispositivos": dispositivos,
         "historial": historial,
-        "cancion_actual": cancion_actual
+        "cancion_actual": cancion_actual,
+        "alarma_armada": alarma_armada,
+        "alarma_sonando": alarma_sonando
     }

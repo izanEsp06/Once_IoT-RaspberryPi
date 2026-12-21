@@ -1,3 +1,5 @@
+@file:Suppress("PropertyName", "SpellCheckingInspection")
+
 package com.example.once_iot
 
 import retrofit2.Retrofit
@@ -13,7 +15,9 @@ data class EstadoResponse(
     val sistema: SistemaData,
     val dispositivos: List<DispositivoItem>,
     val historial: List<LogItem>,
-    val cancion_actual: String?
+    val cancion_actual: String?,
+    val alarma_armada: Boolean = false,
+    val alarma_sonando: Boolean = false
 )
 
 data class SensorData(
@@ -55,6 +59,9 @@ interface RpiApi {
         @Path("nombre") nombre: String,
         @Path("estado") estado: String
     )
+
+    @POST("alarma/{accion}")
+    suspend fun controlarAlarma(@Path("accion") accion: String)
 
     @POST("reproducir")
     suspend fun reproducirMusica(@Body request: CancionRequest)

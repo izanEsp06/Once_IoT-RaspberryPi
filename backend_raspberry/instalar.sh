@@ -1,12 +1,14 @@
 #!/bin/bash
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 echo "=== Instalando servidor Once IoT en Raspberry Pi ==="
 sudo apt update
-sudo apt install -y python3-pip python3-venv python3-dev swig liblgpio-dev libgpiod-dev mpv
+sudo apt install -y python3-pip python3-venv python3-dev swig liblgpio-dev libgpiod-dev mpv alsa-utils
 
 mkdir -p ~/rpi_domotica
-cp main.py requirements.txt ~/rpi_domotica/
+cp "$SCRIPT_DIR/main.py" "$SCRIPT_DIR/requirements.txt" ~/rpi_domotica/
 cd ~/rpi_domotica
 
 python3 -m venv venv

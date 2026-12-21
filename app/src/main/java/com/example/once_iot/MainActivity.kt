@@ -557,6 +557,88 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                 }
             }
 
+            // Alarma PIR (Control y estado en tiempo real)
+            item {
+                val armada = estado?.alarma_armada == true
+                val sonando = estado?.alarma_sonando == true
+
+                BrandCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Alarma PIR",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = textoPrincipal
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = when {
+                                    sonando -> "⚠ ¡INTRUSO DETECTADO! Alarma sonando"
+                                    armada -> "Armada · Vigilando movimiento"
+                                    else -> "Desarmada"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = when {
+                                    sonando -> OnceRed
+                                    armada -> TalentoGreen
+                                    else -> textoSecundario
+                                }
+                            )
+                        }
+
+                        Switch(
+                            checked = armada,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = if (sonando) OnceRed else TalentoGreen,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = if (esModoOscuro) Color(0xFF3A3F4B) else Color(0xFFD0D5DD)
+                            ),
+                            onCheckedChange = { activar ->
+                                if (ipActiva.isBlank()) {
+                                    Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                    return@Switch
+                                }
+                                val accion = if (activar) "armar" else "desarmar"
+                                scope.launch {
+                                    try {
+                                        RetrofitClient.getApi(ipActiva).controlarAlarma(accion)
+                                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "Error controlando alarma", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    if (sonando) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        RetrofitClient.getApi(ipActiva).controlarAlarma("silenciar")
+                                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                    } catch (_: Exception) { }
+                                }
+                            }
+                        ) {
+                            Text("Silenciar Alarma", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             // Música por voz (YouTube HDMI)
             item {
                 BrandCard {
