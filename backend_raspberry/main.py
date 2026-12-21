@@ -22,7 +22,7 @@ GPIO_LED_BLANCO = 22
 GPIO_DHT11 = 4
 GPIO_ULTRA_TRIG = 5
 GPIO_ULTRA_ECHO = 6
-GPIO_PIR = 24  # Pin físico 18 (cámbialo si lo conectas a otro GPIO libre)
+GPIO_PIR = 25  # Pin físico 18 (cámbialo si lo conectas a otro GPIO libre)
 # ==============================================================================
 
 leds = {
@@ -51,7 +51,7 @@ def hacer_sonar_alarma():
     alarma_sonando = True
     try:
         proceso_alarma = subprocess.Popen(
-            ["speaker-test", "-t", "sine", "-f", "1000", "-l", "0"],
+            ["mpv", "--no-video", "av://lavfi:sine=frequency=1000"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
         )
