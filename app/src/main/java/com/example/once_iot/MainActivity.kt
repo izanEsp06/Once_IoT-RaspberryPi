@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -138,7 +139,10 @@ fun DashboardScreen(esModoOscuro: Boolean) {
     var conectado by remember { mutableStateOf(false) }
     var errorConexion by remember { mutableStateOf<String?>(null) }
     var ultimoComandoVoz by remember { mutableStateOf<String?>(null) }
+    var ultimoComandoLedVoz by remember { mutableStateOf<String?>(null) }
+    var modoMicrofonoPendiente by remember { mutableStateOf("musica") }
 
+    // 1. Launcher de voz para MÚSICA
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -159,7 +163,56 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         }
     }
 
-    fun abrirMicrofono() {
+    // 2. Launcher de voz para LEDs
+    val ledsVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val textoOriginal = matches?.firstOrNull()
+            if (!textoOriginal.isNullOrBlank() && ipActiva.isNotBlank()) {
+                ultimoComandoLedVoz = textoOriginal
+                val texto = textoOriginal.lowercase(Locale("es", "ES"))
+
+                val accion = when {
+                    listOf("enciende", "encender", "prende", "activa", "pon", "on").any { texto.contains(it) } -> "on"
+                    listOf("apaga", "apagar", "desactiva", "quita", "off").any { texto.contains(it) } -> "off"
+                    else -> null
+                }
+
+                val coloresDetectados = mutableListOf<String>()
+                if (listOf("todo", "todas", "todos").any { texto.contains(it) }) {
+                    coloresDetectados.addAll(listOf("verde", "amarillo", "rojo", "blanco"))
+                } else {
+                    if (texto.contains("verde")) coloresDetectados.add("verde")
+                    if (texto.contains("amarill")) coloresDetectados.add("amarillo")
+                    if (texto.contains("roj")) coloresDetectados.add("rojo")
+                    if (texto.contains("blanc")) coloresDetectados.add("blanco")
+                }
+
+                if (accion != null && coloresDetectados.isNotEmpty()) {
+                    scope.launch {
+                        try {
+                            coloresDetectados.forEach { color ->
+                                RetrofitClient.getApi(ipActiva).cambiarLed(color, accion)
+                            }
+                            estado = RetrofitClient.getApi(ipActiva).getEstado()
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Error enviando orden LED a la Pi", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Di por ejemplo: \"Enciende verde\" o \"Apaga rojo\"",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    fun abrirMicrofonoMusica() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES"))
@@ -172,16 +225,34 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         }
     }
 
+    fun abrirMicrofonoLeds() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES"))
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Di: Enciende verde, apaga rojo, apaga todo...")
+        }
+        try {
+            ledsVoiceLauncher.launch(intent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Reconocimiento de voz no disponible", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { concedido ->
         if (concedido) {
-            abrirMicrofono()
+            if (modoMicrofonoPendiente == "leds") {
+                abrirMicrofonoLeds()
+            } else {
+                abrirMicrofonoMusica()
+            }
         } else {
             Toast.makeText(context, "Permiso de micrófono denegado", Toast.LENGTH_SHORT).show()
         }
     }
 
+    // Actualización continua en tiempo real cada 800 ms
     LaunchedEffect(ipActiva, intentoTrigger) {
         if (ipActiva.isBlank()) {
             conectando = false
@@ -191,22 +262,26 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         }
 
         conectando = true
-        conectado = false
         errorConexion = null
+        var fallosConsecutivos = 0
 
-        while (true) {
+        while (isActive) {
             try {
                 val res = RetrofitClient.getApi(ipActiva).getEstado()
                 estado = res
                 conectando = false
                 conectado = true
                 errorConexion = null
+                fallosConsecutivos = 0
             } catch (_: Exception) {
-                conectando = false
-                conectado = false
-                errorConexion = "Sin conexión con $ipActiva:8000"
+                fallosConsecutivos++
+                if (fallosConsecutivos >= 3) {
+                    conectando = false
+                    conectado = false
+                    errorConexion = "Sin conexión con $ipActiva:8000"
+                }
             }
-            delay(3000)
+            delay(800L)
         }
     }
 
@@ -358,15 +433,54 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                 }
             }
 
-            // Control de los 4 LEDs (Verde, Amarillo, Rojo, Blanco)
+            // Control de los 4 LEDs (Verde, Amarillo, Rojo, Blanco) + Micrófono LEDs
             item {
                 BrandCard {
-                    Text(
-                        text = "Control de LEDs",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = textoPrincipal
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Control de LEDs",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = textoPrincipal
+                        )
+                        Button(
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = TalentoBlue),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            onClick = {
+                                if (ipActiva.isBlank()) {
+                                    Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                modoMicrofonoPendiente = "leds"
+                                val permiso = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                )
+                                if (permiso == PackageManager.PERMISSION_GRANTED) {
+                                    abrirMicrofonoLeds()
+                                } else {
+                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        ) {
+                            Text("\uD83C\uDFA4", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (ultimoComandoLedVoz != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Última orden: \"$ultimoComandoLedVoz\"",
+                            fontSize = 12.sp,
+                            color = textoSecundario
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(8.dp))
 
                     val ledsMap = estado?.leds ?: linkedMapOf(
@@ -482,12 +596,13 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                     Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
+                                modoMicrofonoPendiente = "musica"
                                 val permiso = ContextCompat.checkSelfPermission(
                                     context,
                                     Manifest.permission.RECORD_AUDIO
                                 )
                                 if (permiso == PackageManager.PERMISSION_GRANTED) {
-                                    abrirMicrofono()
+                                    abrirMicrofonoMusica()
                                 } else {
                                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
