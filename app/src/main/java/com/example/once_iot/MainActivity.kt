@@ -43,10 +43,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 // Paleta oficial Talento Digital · Fundación ONCE
 val OnceRed = Color(0xFFD90416)
@@ -119,6 +121,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Suppress("SpellCheckingInspection")
 @Composable
 fun DashboardScreen(esModoOscuro: Boolean) {
     val context = LocalContext.current
@@ -163,7 +166,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         }
     }
 
-    // 2. Launcher de voz para LEDs
+    // 2. Launcher de voz para LED
     val ledsVoiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -172,7 +175,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
             val textoOriginal = matches?.firstOrNull()
             if (!textoOriginal.isNullOrBlank() && ipActiva.isNotBlank()) {
                 ultimoComandoLedVoz = textoOriginal
-                val texto = textoOriginal.lowercase(Locale("es", "ES"))
+                val texto = textoOriginal.lowercase(Locale.forLanguageTag("es-ES"))
 
                 val accion = when {
                     listOf("enciende", "encender", "prende", "activa", "pon", "on").any { texto.contains(it) } -> "on"
@@ -215,7 +218,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
     fun abrirMicrofonoMusica() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES"))
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.forLanguageTag("es-ES"))
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Di: Ponme la canción...")
         }
         try {
@@ -228,7 +231,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
     fun abrirMicrofonoLeds() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "ES"))
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.forLanguageTag("es-ES"))
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Di: Enciende verde, apaga rojo, apaga todo...")
         }
         try {
@@ -281,7 +284,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                     errorConexion = "Sin conexión con $ipActiva:8000"
                 }
             }
-            delay(800L)
+            delay(800.milliseconds)
         }
     }
 
@@ -371,7 +374,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                 if (limpia.isEmpty()) {
                                     Toast.makeText(context, "Introduce la IP de la Raspberry Pi", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    prefs.edit().putString("rpi_ip", limpia).apply()
+                                    prefs.edit { putString("rpi_ip", limpia) }
                                     ipActiva = limpia
                                     intentoTrigger++
                                 }
@@ -433,7 +436,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                 }
             }
 
-            // Control de los 4 LEDs (Verde, Amarillo, Rojo, Blanco) + Micrófono LEDs
+            // Control de los 4 LED (Verde, Amarillo, Rojo, Blanco) + Micrófono LED
             item {
                 BrandCard {
                     Row(
@@ -442,7 +445,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Control de LEDs",
+                            text = "Control de LED",
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = textoPrincipal
@@ -735,10 +738,10 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                 }
             }
 
-            // Historial de LEDs
+            // Historial de LED
             item {
                 Text(
-                    text = "Historial de LEDs",
+                    text = "Historial de LED",
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                     color = textoPrincipal
