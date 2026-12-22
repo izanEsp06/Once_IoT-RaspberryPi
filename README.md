@@ -188,4 +188,3 @@ El servidor expone una documentación interactiva autogenerada en `http://<IP_RA
 | `GET` | `/estado-completo` | — | JSON con el estado booleano de los 4 LEDs, lecturas de sensores (DHT11 con caché de 2.5 s y HC-SR04), estado de la alarma (`alarma_armada`, `alarma_sonando`), telemetría (CPU/RAM/Disco), inventario de dispositivos e historial de eventos. |
 | `POST` | `/led/{nombre}/{estado}` | `nombre`: `verde`, `amarillo`, `rojo`, `blanco`<br>`estado`: `on`, `off` | Activa o desactiva el pin GPIO correspondiente y registra la operación en SQLite. |
 | `POST` | `/alarma/{accion}` | `accion`: `armar`, `desarmar`, `silenciar` | Controla el estado de la alarma PIR y detiene al instante el proceso `mpv` si está sonando. Devuelve `{"alarma_armada": bool, "alarma_sonando": bool}`. |
-|
