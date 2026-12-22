@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -104,11 +105,11 @@ private val TalentoDarkColorScheme = darkColorScheme(
 )
 
 // Apartados de la barra inferior
-enum class AppTab(val titulo: String, val icono: String) {
-    INICIO("Inicio", "🏠"),
-    CONTROL("Control", "💡"),
-    SISTEMA("Sistema", "📊"),
-    HISTORIAL("Historial", "📋")
+enum class AppTab(val titulo: String) {
+    INICIO("Inicio"),
+    CONTROL("Control"),
+    SISTEMA("Sistema"),
+    HISTORIAL("Historial")
 }
 
 class MainActivity : ComponentActivity() {
@@ -433,21 +434,22 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Box(contentAlignment = Alignment.TopEnd) {
-                                    Text(
-                                        text = tab.icono,
-                                        fontSize = 20.sp,
-                                        color = colorTab
+                                    TabVectorIcon(
+                                        tab = tab,
+                                        color = colorTab,
+                                        modifier = Modifier.size(24.dp)
                                     )
                                     if (mostrarAlerta) {
                                         Box(
                                             modifier = Modifier
-                                                .size(10.dp)
+                                                .offset(x = 2.dp, y = (-2).dp)
+                                                .size(9.dp)
                                                 .clip(CircleShape)
                                                 .background(OnceRed)
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = tab.titulo,
                                     fontSize = 12.sp,
@@ -622,7 +624,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "LEDs, música (YouTube HDMI), temperatura, humedad y alarma",
+                                    text = "LEDs, Música, Temperatura, Humedad y Alarma",
                                     fontSize = 12.sp,
                                     color = textoSecundario
                                 )
@@ -1025,6 +1027,106 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TabVectorIcon(
+    tab: AppTab,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round)
+
+        when (tab) {
+            AppTab.INICIO -> {
+                val roof = Path().apply {
+                    moveTo(w * 0.14f, h * 0.48f)
+                    lineTo(w * 0.50f, h * 0.16f)
+                    lineTo(w * 0.86f, h * 0.48f)
+                }
+                drawPath(roof, color = color, style = stroke)
+
+                val body = Path().apply {
+                    moveTo(w * 0.24f, h * 0.44f)
+                    lineTo(w * 0.24f, h * 0.84f)
+                    lineTo(w * 0.76f, h * 0.84f)
+                    lineTo(w * 0.76f, h * 0.44f)
+                }
+                drawPath(body, color = color, style = stroke)
+
+                drawLine(
+                    color = color,
+                    start = Offset(w * 0.50f, h * 0.84f),
+                    end = Offset(w * 0.50f, h * 0.62f),
+                    strokeWidth = w * 0.085f,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            AppTab.CONTROL -> {
+                val ys = listOf(h * 0.26f, h * 0.50f, h * 0.74f)
+                val knobs = listOf(w * 0.34f, w * 0.68f, w * 0.44f)
+                ys.forEachIndexed { i, y ->
+                    drawLine(
+                        color = color,
+                        start = Offset(w * 0.16f, y),
+                        end = Offset(w * 0.84f, y),
+                        strokeWidth = w * 0.075f,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = color,
+                        radius = w * 0.10f,
+                        center = Offset(knobs[i], y)
+                    )
+                }
+            }
+
+            AppTab.SISTEMA -> {
+                val barWidth = w * 0.16f
+                val corner = CornerRadius(w * 0.04f, w * 0.04f)
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.16f, h * 0.52f),
+                    size = Size(barWidth, h * 0.32f),
+                    cornerRadius = corner
+                )
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.42f, h * 0.22f),
+                    size = Size(barWidth, h * 0.62f),
+                    cornerRadius = corner
+                )
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.68f, h * 0.38f),
+                    size = Size(barWidth, h * 0.46f),
+                    cornerRadius = corner
+                )
+            }
+
+            AppTab.HISTORIAL -> {
+                val ys = listOf(h * 0.28f, h * 0.50f, h * 0.72f)
+                ys.forEach { y ->
+                    drawCircle(
+                        color = color,
+                        radius = w * 0.055f,
+                        center = Offset(w * 0.20f, y)
+                    )
+                    drawLine(
+                        color = color,
+                        start = Offset(w * 0.36f, y),
+                        end = Offset(w * 0.84f, y),
+                        strokeWidth = w * 0.085f,
+                        cap = StrokeCap.Round
+                    )
                 }
             }
         }
