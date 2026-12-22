@@ -13,3 +13,5 @@
 .externalNativeBuild
 .cxx
 local.properties
+desktopApp/build/
+installer/output/
