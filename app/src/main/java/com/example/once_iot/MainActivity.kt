@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -133,7 +134,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
     val fondoApp = MaterialTheme.colorScheme.background
     val bordeTarjeta = MaterialTheme.colorScheme.outline
 
-    var ipInput by remember { mutableStateOf("") }
+    var ipInput by remember { mutableStateOf(prefs.getString("rpi_ip", "") ?: "") }
     var ipActiva by remember { mutableStateOf("") }
     var intentoTrigger by remember { mutableIntStateOf(0) }
 
@@ -142,10 +143,182 @@ fun DashboardScreen(esModoOscuro: Boolean) {
     var conectado by remember { mutableStateOf(false) }
     var errorConexion by remember { mutableStateOf<String?>(null) }
     var ultimoComandoVoz by remember { mutableStateOf<String?>(null) }
-    var ultimoComandoLedVoz by remember { mutableStateOf<String?>(null) }
-    var modoMicrofonoPendiente by remember { mutableStateOf("musica") }
+    var respuestaVoz by remember { mutableStateOf<String?>(null) }
 
-    // 1. Launcher de voz para MÚSICA
+    // TextToSpeech para responder en voz alta a consultas de temperatura, humedad o distancia
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(context) {
+        val engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale.forLanguageTag("es-ES")
+            }
+        }
+        tts = engine
+        onDispose {
+            engine.stop()
+            engine.shutdown()
+        }
+    }
+
+    fun hablar(mensaje: String) {
+        tts?.speak(mensaje, TextToSpeech.QUEUE_FLUSH, null, "once_iot_tts")
+    }
+
+    // Procesador único de voz: Sensores (temp/hum/dist), LEDs, Alarma y Música
+    fun procesarComandoVoz(textoOriginal: String) {
+        ultimoComandoVoz = textoOriginal
+        val texto = textoOriginal.lowercase(Locale.forLanguageTag("es-ES"))
+            .replace("á", "a")
+            .replace("é", "e")
+            .replace("í", "i")
+            .replace("ó", "o")
+            .replace("ú", "u")
+            .trim()
+
+        // 1. Consulta de Temperatura, Humedad o Distancia
+        val pideTemp = texto.contains("temperatura") || texto.contains("grados") || texto.contains("calor") || texto.contains("frio")
+        val pideHum = texto.contains("humedad")
+        val pideDist = texto.contains("distancia")
+
+        if (pideTemp && pideHum) {
+            val t = estado?.sensor?.temperatura?.let { "$it °C" } ?: "sin lectura"
+            val h = estado?.sensor?.humedad?.let { "$it %" } ?: "sin lectura"
+            val msg = "Temperatura: $t · Humedad: $h"
+            respuestaVoz = msg
+            hablar("La temperatura es de $t y la humedad del $h")
+            return
+        }
+        if (pideTemp) {
+            val t = estado?.sensor?.temperatura?.let { "$it °C" } ?: "sin lectura"
+            val msg = "Temperatura actual: $t"
+            respuestaVoz = msg
+            hablar("La temperatura actual es de $t")
+            return
+        }
+        if (pideHum) {
+            val h = estado?.sensor?.humedad?.let { "$it %" } ?: "sin lectura"
+            val msg = "Humedad actual: $h"
+            respuestaVoz = msg
+            hablar("La humedad actual es del $h")
+            return
+        }
+        if (pideDist) {
+            val d = estado?.sensor?.distancia_cm?.let { "$it cm" } ?: "sin lectura"
+            val msg = "Distancia actual: $d"
+            respuestaVoz = msg
+            hablar("La distancia actual es de $d")
+            return
+        }
+
+        // 2. Control de Alarma PIR
+        when {
+            texto.contains("silencia") && texto.contains("alarma") -> {
+                scope.launch {
+                    try {
+                        RetrofitClient.getApi(ipActiva).controlarAlarma("silenciar")
+                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                    } catch (_: Exception) { }
+                }
+                respuestaVoz = "Alarma silenciada"
+                hablar("Alarma silenciada")
+                return
+            }
+            texto.contains("desarma") && texto.contains("alarma") -> {
+                scope.launch {
+                    try {
+                        RetrofitClient.getApi(ipActiva).controlarAlarma("desarmar")
+                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                    } catch (_: Exception) { }
+                }
+                respuestaVoz = "Alarma desarmada"
+                hablar("Alarma desarmada")
+                return
+            }
+            texto.contains("arma") && texto.contains("alarma") -> {
+                scope.launch {
+                    try {
+                        RetrofitClient.getApi(ipActiva).controlarAlarma("armar")
+                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                    } catch (_: Exception) { }
+                }
+                respuestaVoz = "Alarma armada"
+                hablar("Alarma armada")
+                return
+            }
+        }
+
+        // 3. Control de LEDs (Verde, Amarillo, Rojo, Blanco o Todos)
+        val accionLed = when {
+            listOf("enciende", "encender", "prende", "activa", "on").any { texto.contains(it) } -> "on"
+            listOf("apaga", "apagar", "desactiva", "off").any { texto.contains(it) } -> "off"
+            else -> null
+        }
+
+        val coloresDetectados = mutableListOf<String>()
+        if (listOf("todo", "todas", "todos", "luces").any { texto.contains(it) } &&
+            listOf("verde", "amarill", "roj", "blanc").none { texto.contains(it) }
+        ) {
+            coloresDetectados.addAll(listOf("verde", "amarillo", "rojo", "blanco"))
+        } else {
+            if (texto.contains("verde")) coloresDetectados.add("verde")
+            if (texto.contains("amarill")) coloresDetectados.add("amarillo")
+            if (texto.contains("roj")) coloresDetectados.add("rojo")
+            if (texto.contains("blanc")) coloresDetectados.add("blanco")
+        }
+
+        if (accionLed != null && coloresDetectados.isNotEmpty()) {
+            val textoAccion = if (accionLed == "on") "Encendiendo" else "Apagando"
+            respuestaVoz = "$textoAccion LED: ${coloresDetectados.joinToString(", ")}"
+            scope.launch {
+                try {
+                    coloresDetectados.forEach { color ->
+                        RetrofitClient.getApi(ipActiva).cambiarLed(color, accionLed)
+                    }
+                    estado = RetrofitClient.getApi(ipActiva).getEstado()
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Error enviando orden LED a la Pi", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+
+        // 4. Parar música
+        if (texto.contains("para la musica") || texto.contains("deten la musica") || texto.contains("quita la musica") || texto == "para" || texto == "stop") {
+            respuestaVoz = "Música detenida"
+            scope.launch {
+                try {
+                    RetrofitClient.getApi(ipActiva).pararMusica()
+                    estado = RetrofitClient.getApi(ipActiva).getEstado()
+                } catch (_: Exception) { }
+            }
+            return
+        }
+
+        // 5. Reproducir música
+        val esMusica = listOf("pon", "reproduc", "cancion", "musica").any { texto.contains(it) }
+        if (esMusica) {
+            respuestaVoz = "Reproduciendo: $textoOriginal"
+            scope.launch {
+                try {
+                    RetrofitClient.getApi(ipActiva).reproducirMusica(CancionRequest(textoOriginal))
+                    estado = RetrofitClient.getApi(ipActiva).getEstado()
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Error enviando canción a la Pi", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+
+        // Si no se reconoce la intención
+        respuestaVoz = "Prueba: \"Enciende verde\", \"¿Qué temperatura hace?\" o \"Ponme...\""
+        Toast.makeText(
+            context,
+            "No entendí el comando. Prueba con LEDs, música, temperatura o humedad.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    // Único launcher de voz para toda la app
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -153,89 +326,22 @@ fun DashboardScreen(esModoOscuro: Boolean) {
             val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             val textoReconocido = matches?.firstOrNull()
             if (!textoReconocido.isNullOrBlank() && ipActiva.isNotBlank()) {
-                ultimoComandoVoz = textoReconocido
-                scope.launch {
-                    try {
-                        RetrofitClient.getApi(ipActiva).reproducirMusica(CancionRequest(textoReconocido))
-                        estado = RetrofitClient.getApi(ipActiva).getEstado()
-                    } catch (_: Exception) {
-                        Toast.makeText(context, "Error enviando canción a la Pi", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                procesarComandoVoz(textoReconocido)
             }
         }
     }
 
-    // 2. Launcher de voz para LED
-    val ledsVoiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val textoOriginal = matches?.firstOrNull()
-            if (!textoOriginal.isNullOrBlank() && ipActiva.isNotBlank()) {
-                ultimoComandoLedVoz = textoOriginal
-                val texto = textoOriginal.lowercase(Locale.forLanguageTag("es-ES"))
-
-                val accion = when {
-                    listOf("enciende", "encender", "prende", "activa", "pon", "on").any { texto.contains(it) } -> "on"
-                    listOf("apaga", "apagar", "desactiva", "quita", "off").any { texto.contains(it) } -> "off"
-                    else -> null
-                }
-
-                val coloresDetectados = mutableListOf<String>()
-                if (listOf("todo", "todas", "todos").any { texto.contains(it) }) {
-                    coloresDetectados.addAll(listOf("verde", "amarillo", "rojo", "blanco"))
-                } else {
-                    if (texto.contains("verde")) coloresDetectados.add("verde")
-                    if (texto.contains("amarill")) coloresDetectados.add("amarillo")
-                    if (texto.contains("roj")) coloresDetectados.add("rojo")
-                    if (texto.contains("blanc")) coloresDetectados.add("blanco")
-                }
-
-                if (accion != null && coloresDetectados.isNotEmpty()) {
-                    scope.launch {
-                        try {
-                            coloresDetectados.forEach { color ->
-                                RetrofitClient.getApi(ipActiva).cambiarLed(color, accion)
-                            }
-                            estado = RetrofitClient.getApi(ipActiva).getEstado()
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "Error enviando orden LED a la Pi", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } else {
-                    Toast.makeText(
-                        context,
-                        "Di por ejemplo: \"Enciende verde\" o \"Apaga rojo\"",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
-    }
-
-    fun abrirMicrofonoMusica() {
+    fun abrirMicrofonoUnificado() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.forLanguageTag("es-ES"))
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Di: Ponme la canción...")
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                "Di: Enciende verde, Ponme una canción, ¿Qué temperatura hace?..."
+            )
         }
         try {
             voiceLauncher.launch(intent)
-        } catch (_: Exception) {
-            Toast.makeText(context, "Reconocimiento de voz no disponible", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    fun abrirMicrofonoLeds() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.forLanguageTag("es-ES"))
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Di: Enciende verde, apaga rojo, apaga todo...")
-        }
-        try {
-            ledsVoiceLauncher.launch(intent)
         } catch (_: Exception) {
             Toast.makeText(context, "Reconocimiento de voz no disponible", Toast.LENGTH_SHORT).show()
         }
@@ -245,11 +351,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         contract = ActivityResultContracts.RequestPermission()
     ) { concedido ->
         if (concedido) {
-            if (modoMicrofonoPendiente == "leds") {
-                abrirMicrofonoLeds()
-            } else {
-                abrirMicrofonoMusica()
-            }
+            abrirMicrofonoUnificado()
         } else {
             Toast.makeText(context, "Permiso de micrófono denegado", Toast.LENGTH_SHORT).show()
         }
@@ -436,54 +538,109 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                 }
             }
 
-            // Control de los 4 LED (Verde, Amarillo, Rojo, Blanco) + Micrófono LED
+            // Tarjeta ÚNICA: Control por Voz (LEDs, Música, Temperatura, Humedad y Alarma)
             item {
                 BrandCard {
+                    Text(
+                        text = "Control por Voz",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = textoPrincipal
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "LEDs, música (YouTube HDMI), temperatura, humedad y alarma",
+                        fontSize = 12.sp,
+                        color = textoSecundario
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val cancion = estado?.cancion_actual
+                    if (!cancion.isNullOrBlank()) {
+                        Text(
+                            text = "Sonando: $cancion",
+                            color = TalentoGreen,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+
+                    if (ultimoComandoVoz != null) {
+                        Text(
+                            text = "Escuchado: \"$ultimoComandoVoz\"",
+                            fontSize = 12.sp,
+                            color = textoSecundario
+                        )
+                    }
+                    if (respuestaVoz != null) {
+                        Text(
+                            text = respuestaVoz!!,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TalentoBlue
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "Control de LED",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = textoPrincipal
-                        )
                         Button(
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = TalentoBlue),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
                             onClick = {
                                 if (ipActiva.isBlank()) {
                                     Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
-                                modoMicrofonoPendiente = "leds"
                                 val permiso = ContextCompat.checkSelfPermission(
                                     context,
                                     Manifest.permission.RECORD_AUDIO
                                 )
                                 if (permiso == PackageManager.PERMISSION_GRANTED) {
-                                    abrirMicrofonoLeds()
+                                    abrirMicrofonoUnificado()
                                 } else {
                                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             }
                         ) {
-                            Text("\uD83C\uDFA4", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("\uD83C\uDFA4 Controlar por voz", fontWeight = FontWeight.Bold)
+                        }
+
+                        if (!cancion.isNullOrBlank()) {
+                            OutlinedButton(
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.5.dp, textoPrincipal.copy(alpha = 0.7f)),
+                                onClick = {
+                                    if (ipActiva.isBlank()) return@OutlinedButton
+                                    scope.launch {
+                                        try {
+                                            RetrofitClient.getApi(ipActiva).pararMusica()
+                                            estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                        } catch (_: Exception) { }
+                                    }
+                                }
+                            ) {
+                                Text("Parar", color = textoPrincipal, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
+                }
+            }
 
-                    if (ultimoComandoLedVoz != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Última orden: \"$ultimoComandoLedVoz\"",
-                            fontSize = 12.sp,
-                            color = textoSecundario
-                        )
-                    }
-
+            // Control de los 4 LED (Verde, Amarillo, Rojo, Blanco)
+            item {
+                BrandCard {
+                    Text(
+                        text = "Control de LED",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = textoPrincipal
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
 
                     val ledsMap = estado?.leds ?: linkedMapOf(
@@ -634,82 +791,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                             }
                         ) {
                             Text("Silenciar Alarma", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // Música por voz (YouTube HDMI)
-            item {
-                BrandCard {
-                    Text(
-                        text = "Música por Voz (YouTube HDMI)",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = textoPrincipal
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    val cancion = estado?.cancion_actual
-                    Text(
-                        text = if (!cancion.isNullOrBlank()) "Sonando: $cancion" else "En reposo",
-                        color = if (!cancion.isNullOrBlank()) TalentoGreen else textoSecundario,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
-                    )
-
-                    if (ultimoComandoVoz != null) {
-                        Text(
-                            text = "Última voz: \"$ultimoComandoVoz\"",
-                            fontSize = 12.sp,
-                            color = textoSecundario
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
-                            onClick = {
-                                if (ipActiva.isBlank()) {
-                                    Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
-                                    return@Button
-                                }
-                                modoMicrofonoPendiente = "musica"
-                                val permiso = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.RECORD_AUDIO
-                                )
-                                if (permiso == PackageManager.PERMISSION_GRANTED) {
-                                    abrirMicrofonoMusica()
-                                } else {
-                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        ) {
-                            Text("Pedir Canción", fontWeight = FontWeight.Bold)
-                        }
-
-                        OutlinedButton(
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.5.dp, textoPrincipal.copy(alpha = 0.7f)),
-                            onClick = {
-                                if (ipActiva.isBlank()) return@OutlinedButton
-                                scope.launch {
-                                    try {
-                                        RetrofitClient.getApi(ipActiva).pararMusica()
-                                        estado = RetrofitClient.getApi(ipActiva).getEstado()
-                                    } catch (_: Exception) { }
-                                }
-                            }
-                        ) {
-                            Text("Parar", color = textoPrincipal, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
