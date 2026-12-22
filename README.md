@@ -12,9 +12,10 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 4. [Esquema de Conexión Hardware (GPIO)](#-esquema-de-conexión-hardware-gpio)
 5. [Estructura del Proyecto](#-estructura-del-proyecto)
 6. [Despliegue Paso a Paso desde Cero](#-despliegue-paso-a-paso-desde-cero)
-    - [Parte 1: Instalación Automática en Raspberry Pi](#parte-1-instalación-automática-en-raspberry-pi)
-    - [Parte 2: Compilación y Ejecución de la App Android](#parte-2-compilación-y-ejecución-de-la-app-android)
-    - [Actualización Rápida desde GitHub](#actualización-rápida-desde-github)
+- [Parte 1: Instalación Automática en Raspberry Pi](#parte-1-instalación-automática-en-raspberry-pi)
+- [Parte 2: Compilación y Ejecución de la App Android](#parte-2-compilación-y-ejecución-de-la-app-android)
+- [Actualización Rápida desde GitHub](#actualización-rápida-desde-github)
+- [Solución de Problemas Frecuentes (DHT11)](#-solución-de-problemas-frecuentes-dht11)
 7. [Especificación de la API REST](#-especificación-de-la-api-rest)
 8. [Autoría y Contexto Académico](#-autoría-y-contexto-académico)
 
@@ -31,14 +32,15 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 │                             │     POST /led/{nombre}/{estado}           │                             │
 │  • Interfaz Material 3      │     POST /alarma/{accion}                 │  • Control GPIO (4 LEDs)    │
 │  • Voz (LEDs y Música)      │     POST /reproducir                      │  • Alarma PIR (GPIO 25)     │
-│  • Tema Claro/Oscuro Auto   │     POST /parar-musica                    │  • Sensores DHT11 y HC-SR04 │
-└─────────────────────────────┘                                           │  • Audio mpv / PipeWire     │
+│  • Tema Claro/Oscuro Auto   │     POST /parar-musica                    │  • DHT11 (GPIO 18 + caché)  │
+└─────────────────────────────┘                                           │  • HC-SR04 (GPIO 5 / 6)     │
+                                                                          │  • Audio mpv / PipeWire     │
                                                                           │  • Persistencia SQLite3     │
                                                                           └─────────────────────────────┘
 ```
 
 1. **Capa de Presentación (Cliente Android):** Desarrollada en Kotlin con Jetpack Compose. Gestiona la conexión dinámica por dirección IP, captura comandos de voz para **LEDs** y **música** mediante el micrófono del smartphone y realiza sondeo periódico (*polling* cada **800 ms** mediante corrutinas) para actualizar en tiempo real la telemetría, la alarma PIR y el estado de los actuadores.
-2. **Capa de Control y Servicio (Servidor Raspberry Pi):** Implementada en Python mediante `FastAPI` y ejecutada sobre `Uvicorn` como servicio del sistema (`systemd`). Traduce las peticiones REST en señales eléctricas sobre los pines **GPIO**, monitoriza el **sensor PIR de movimiento**, consulta el sensor ambiental **DHT11** y el ultrasónico **HC-SR04**, audita los recursos del hardware e interfaces conectadas, gestiona la reproducción de audio de YouTube y la sirena de alarma mediante **`mpv`** sobre **PipeWire (HDMI / Bluetooth)** y persiste los eventos en una base de datos relacional **SQLite**.
+2. **Capa de Control y Servicio (Servidor Raspberry Pi):** Implementada en Python mediante `FastAPI` y ejecutada sobre `Uvicorn` como servicio del sistema (`systemd`). Traduce las peticiones REST en señales eléctricas sobre los pines **GPIO**, monitoriza el **sensor PIR de movimiento**, consulta el sensor ambiental **DHT11** (con **caché de lectura de 2.5 s** para evitar saturación) y el ultrasónico **HC-SR04**, audita los recursos del hardware e interfaces conectadas, gestiona la reproducción de audio de YouTube y la sirena de alarma mediante **`mpv`** sobre **PipeWire (HDMI / Bluetooth)** y persiste los eventos en una base de datos relacional **SQLite**.
 
 ---
 
@@ -49,7 +51,7 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 - **Control Individual y por Voz de Actuadores LED:** Interruptores independientes y sincronizados para el encendido y apagado de 4 diodos LED físicos (**Verde, Amarillo, Rojo y Blanco**), acompañados de indicadores luminosos de estado y un **botón de micrófono** para controlarlos por voz (por ejemplo: *"Enciende verde"*, *"Apaga rojo"* o *"Apaga todo"*).
 - **Sistema de Alarma PIR en Tiempo Real:** Tarjeta dedicada para **armar, desarmar y silenciar** la alarma de movimiento. Muestra el estado dinámico (*Desarmada*, *Armada · Vigilando movimiento* o *⚠ ¡INTRUSO DETECTADO! Alarma sonando*) e incluye el botón **Silenciar Alarma** cuando se dispara la alerta.
 - **Control Multimedia por Voz (Hands-Free):** Integración con el motor nativo de reconocimiento de voz de Android (`RecognizerIntent`) en español (`es-ES`) y gestión dinámica de permisos (`RECORD_AUDIO`) para solicitar canciones (*"Ponme la canción..."*) o detener la reproducción activa.
-- **Monitorización Ambiental y de Proximidad:** Visualización inmediata de **Temperatura (`°C`)**, **Humedad relativa (`%`)** mediante sensor **DHT11** y **Distancia (`cm`)** mediante sensor **HC-SR04**.
+- **Monitorización Ambiental y de Proximidad:** Visualización inmediata y estable de **Temperatura (`°C`)**, **Humedad relativa (`%`)** mediante sensor **DHT11** (respaldado por caché en el backend para evitar parpadeos a `--`) y **Distancia (`cm`)** mediante sensor **HC-SR04**.
 - **Inventario de Dispositivos y Telemetría de Sistema:**
     - Descubrimiento automático y listado en tiempo real de sensores ambientales, **sensor de movimiento PIR**, actuadores GPIO, periféricos conectados por **USB** (`lsusb`), dispositivos **Bluetooth** emparejados (`bluetoothctl`) y disponibilidad de salida de audio **HDMI** (`aplay`).
     - Indicadores de carga del servidor Raspberry Pi (**porcentaje de uso de CPU**, **porcentaje de memoria RAM** y **almacenamiento libre/total en GB**).
@@ -58,6 +60,7 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 
 ### 🍓 Nodo Embebido y Backend (Raspberry Pi)
 - **API REST Asíncrona:** Endpoints estructurados con validación de datos mediante `Pydantic`.
+- **Lectura Estable del DHT11 con Caché (2.5 s):** Dado que la app consulta `/estado-completo` cada **800 ms** y el DHT11 físico solo admite una lectura cada ~2 segundos, `main.py` incorpora una caché temporal (`ultima_temp`, `ultima_hum`, `ultima_lectura_dht`) que mantiene siempre el último valor válido y evita saturar el sensor o devolver `null`. Además, se inicializa con `adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"))` **sin `use_pulseio=False`** para evitar lecturas vacías (`None`).
 - **Alarma Sonora con `mpv`:** Al detectar movimiento estando armada, el sensor **PIR (`MotionSensor`)** dispara una onda senoidal continua (`mpv --no-video av://lavfi:sine=frequency=1000`) totalmente compatible con **PipeWire / HDMI / Bluetooth**, evitando los errores de dispositivo ALSA (`-524`). Al desarmar o silenciar, el proceso se detiene al instante mediante `.kill()`.
 - **Abstracción de Hardware GPIO:** Control de salidas digitales y lectura de sensores compatible con Raspberry Pi 3/4/5 mediante `gpiozero` y el backend `lgpio`, con configuración centralizada de pines BCM en `main.py`.
 - **Motor Multimedia PipeWire (HDMI y Bluetooth):** Búsqueda automatizada de pistas de audio en YouTube (`yt-dlp`) y reproducción directa sin vídeo (`mpv --no-video`) integrada con la sesión gráfica de PipeWire (`XDG_RUNTIME_DIR`).
@@ -72,7 +75,7 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 | :--- | :--- |
 | **Aplicación Móvil (Android)** | Kotlin, Jetpack Compose, Material Design 3, Retrofit 2, Gson Converter, Kotlin Coroutines, Android Speech API |
 | **Backend y API (Raspberry Pi)** | Python 3, FastAPI, Uvicorn, Pydantic, SQLite3, `psutil`, `systemd` |
-| **Hardware y Multimedia** | `gpiozero` (`LED`, `DistanceSensor`, `MotionSensor`), `lgpio`, `adafruit-circuitpython-dht` (DHT11), `mpv`, `alsa-utils`, `yt-dlp`, `PipeWire` |
+| **Hardware y Multimedia** | `gpiozero` (`LED`, `DistanceSensor`, `MotionSensor`), `lgpio`, `adafruit-blinka`, `adafruit-circuitpython-dht` (DHT11), `mpv`, `alsa-utils`, `yt-dlp`, `PipeWire` |
 
 ---
 
@@ -88,7 +91,7 @@ Los números de GPIO (numeración BCM) son configurables directamente en la cabe
 | **LED Amarillo** | Ánodo (`+`) / Cátodo (`-`) | `27` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
 | **LED Rojo** | Ánodo (`+`) / Cátodo (`-`) | `23` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
 | **LED Blanco** | Ánodo (`+`) / Cátodo (`-`) | `22` / `GND` | Resistencia limitadora de $220\,\Omega$ en serie |
-| **Sensor DHT11** | `VCC` / `DATA` / `GND` | `3.3V` / `4` / `GND` | Si es sensor suelto de 4 pines, incluir resistencia *pull-up* de $10\,\text{k}\Omega$ entre `VCC` y `DATA` |
+| **Sensor DHT11** | `VCC` / `DATA` / `GND` | `3.3V` / `18` / `GND` | Configurado en **`GPIO 18`** (en lugar de GPIO 4 para evitar conflicto con el módulo `w1-gpio` / 1-Wire). Si es sensor suelto de 4 pines, incluir resistencia *pull-up* de $10\,\text{k}\Omega$ entre `VCC` y `DATA` (el módulo en placa PCB de 3 pines ya la incluye). |
 | **Sensor HC-SR04** | `VCC` / `TRIG` / `GND` | `5V` / `5` / `GND` | Alimentación y señal de disparo directo |
 | **Sensor HC-SR04** | `ECHO` | `6` | `ECHO` $\rightarrow$ $1\,\text{k}\Omega$ $\rightarrow$ `GPIO 6` + $2\,\text{k}\Omega$ a `GND` |
 | **Sensor PIR** | `VCC` / `OUT` / `GND` | `5V` (o `3.3V`) / `25` / `GND` | Configurado como `GPIO_PIR = 25` en `main.py` |
@@ -106,8 +109,8 @@ Once_IoT/
 │           ├── MainActivity.kt                  # UI Jetpack Compose, Alarma PIR, voz, temas y logo
 │           └── RpiNetwork.kt                    # Modelos de datos (DTOs), cliente Retrofit y endpoints
 ├── backend_raspberry/
-│   ├── main.py                                  # Servidor FastAPI, GPIO (LEDs/DHT11/HC-SR04/PIR) y mpv
-│   ├── requirements.txt                         # Dependencias Python del backend
+│   ├── main.py                                  # Servidor FastAPI, GPIO (LEDs/DHT11/HC-SR04/PIR), caché DHT11 y mpv
+│   ├── requirements.txt                         # Dependencias Python (incluye adafruit-blinka y adafruit-circuitpython-dht)
 │   └── instalar.sh                              # Script de instalación automática (alsa-utils y systemd)
 ├── build.gradle.kts                             # Configuración de compilación y dependencias Android
 └── README.md                                    # Documentación técnica del sistema
@@ -122,13 +125,13 @@ Once_IoT/
 1. **Clonar el repositorio y ejecutar el instalador:**
    ```bash
    sudo apt update && sudo apt install -y git
-   git clone https://github.com/izanEsp06/Once_IoT-RaspberryPi.git
+   git clone [https://github.com/izanEsp06/Once_IoT-RaspberryPi.git](https://github.com/izanEsp06/Once_IoT-RaspberryPi.git)
    cd Once_IoT-RaspberryPi
    sed -i 's/\r$//' backend_raspberry/instalar.sh
    chmod +x backend_raspberry/instalar.sh
    ./backend_raspberry/instalar.sh
    ```
-   El script crea el entorno virtual en `~/rpi_domotica`, instala todas las dependencias (incluidos `mpv` y `alsa-utils`), configura el servicio `rpi-iot.service` con soporte para **PipeWire** (`XDG_RUNTIME_DIR`) y ajusta el volumen de salida al 100%.
+   El script crea el entorno virtual en `~/rpi_domotica`, instala todas las dependencias (incluidos `adafruit-blinka`, `adafruit-circuitpython-dht`, `mpv` y `alsa-utils`), configura el servicio `rpi-iot.service` con soporte para **PipeWire** (`XDG_RUNTIME_DIR`) y ajusta el volumen de salida al 100%.
 
 2. **Verificar el estado del servicio y obtener la IP local:**
    ```bash
@@ -137,7 +140,7 @@ Once_IoT/
    ```
 
 3. **Salida de audio:**
-    - PipeWire enruta el audio (tanto la música de YouTube como la alarma PIR con `mpv`) automáticamente hacia el monitor **HDMI** conectado o hacia cualquier dispositivo **Bluetooth** emparejado desde el escritorio de Raspberry Pi OS.
+- PipeWire enruta el audio (tanto la música de YouTube como la alarma PIR con `mpv`) automáticamente hacia el monitor **HDMI** conectado o hacia cualquier dispositivo **Bluetooth** emparejado desde el escritorio de Raspberry Pi OS.
 
 ---
 
@@ -154,14 +157,25 @@ Once_IoT/
 
 Si has subido cambios nuevos a GitHub desde Android Studio (`git push`), puedes actualizar la Raspberry Pi en un solo comando:
 
-- **Solo cambios en `main.py`:**
+- **Cambios en `main.py` y/o dependencias (`requirements.txt`):**
   ```bash
-  cd ~/Once_IoT-RaspberryPi && git checkout -- backend_raspberry/main.py && git pull && cp backend_raspberry/main.py ~/rpi_domotica/main.py && sudo systemctl restart rpi-iot.service
+  cd ~/Once_IoT-RaspberryPi && git checkout -- backend_raspberry/main.py && git pull && ~/rpi_domotica/venv/bin/pip install -r backend_raspberry/requirements.txt && cp backend_raspberry/main.py ~/rpi_domotica/main.py && sudo systemctl restart rpi-iot.service
   ```
-- **Cambios en dependencias o `instalar.sh`:**
+- **Cambios en `instalar.sh`:**
   ```bash
   cd ~/Once_IoT-RaspberryPi && git pull && chmod +x backend_raspberry/instalar.sh && ./backend_raspberry/instalar.sh
   ```
+
+---
+
+### 🔧 Solución de Problemas Frecuentes (DHT11)
+
+- **`[Errno 16] Device or resource busy` en GPIO 4:** Ocurre si el kernel tiene cargado el módulo **1-Wire (`w1_gpio`)**, que reserva en exclusiva el GPIO 4. En este proyecto se solucionó moviendo el sensor a **`GPIO 18`**.
+- **Lecturas `OK: None C | None %` con `adafruit_dht`:** Si se inicializa con `use_pulseio=False`, algunas versiones de la librería/placa se quedan devolviendo `None` tras el primer fallo. Asegúrate de mantener la línea sin ese parámetro:
+  ```python
+  dht_device = adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"))
+  ```
+- **`DHT sensor not found, check wiring`:** Comprueba que estás probando con el Python del entorno virtual (`~/rpi_domotica/venv/bin/python`), que el servicio `rpi-iot.service` esté detenido durante la prueba manual y que el cable `DATA` esté firmemente conectado a **`GPIO 18`**.
 
 ---
 
@@ -171,15 +185,7 @@ El servidor expone una documentación interactiva autogenerada en `http://<IP_RA
 
 | Método | Endpoint | Parámetros / Cuerpo | Respuesta / Función |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/estado-completo` | — | JSON con el estado booleano de los 4 LEDs, lecturas de sensores (DHT11 y HC-SR04), estado de la alarma (`alarma_armada`, `alarma_sonando`), telemetría (CPU/RAM/Disco), inventario de dispositivos e historial de eventos. |
+| `GET` | `/estado-completo` | — | JSON con el estado booleano de los 4 LEDs, lecturas de sensores (DHT11 con caché de 2.5 s y HC-SR04), estado de la alarma (`alarma_armada`, `alarma_sonando`), telemetría (CPU/RAM/Disco), inventario de dispositivos e historial de eventos. |
 | `POST` | `/led/{nombre}/{estado}` | `nombre`: `verde`, `amarillo`, `rojo`, `blanco`<br>`estado`: `on`, `off` | Activa o desactiva el pin GPIO correspondiente y registra la operación en SQLite. |
 | `POST` | `/alarma/{accion}` | `accion`: `armar`, `desarmar`, `silenciar` | Controla el estado de la alarma PIR y detiene al instante el proceso `mpv` si está sonando. Devuelve `{"alarma_armada": bool, "alarma_sonando": bool}`. |
-| `POST` | `/reproducir` | JSON: `{"consulta": "título de canción"}` | Busca el término en YouTube y lanza la reproducción de audio mediante `mpv`. |
-| `POST` | `/parar-musica` | — | Finaliza el proceso de reproducción activo en la Raspberry Pi. |
-
----
-
-## 🎓 Autoría y Contexto Académico
-
-- **Autores:** Izan Espinosa Servin, Yerai y Marcos
-- **Contexto:** Proyecto desarrollado en el marco del **Máster en Internet of Things (IoT)** de la **Universitat Politècnica de València (UPV)**, aplicando la línea gráfica de **Talento Digital · Fundación ONCE**.
+|
