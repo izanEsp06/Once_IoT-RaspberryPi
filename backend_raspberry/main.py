@@ -33,7 +33,7 @@ leds = {
     "blanco": LED(GPIO_LED_BLANCO)
 }
 
-dht_device = adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"), use_pulseio=False)
+dht_device = adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"))
 ultima_temp = None
 ultima_hum = None
 ultima_lectura_dht = 0
