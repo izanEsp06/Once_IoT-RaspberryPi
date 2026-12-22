@@ -12,11 +12,11 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 4. [Esquema de Conexión Hardware (GPIO)](#-esquema-de-conexión-hardware-gpio)
 5. [Estructura del Proyecto](#-estructura-del-proyecto)
 6. [Despliegue Paso a Paso desde Cero](#-despliegue-paso-a-paso-desde-cero)
-- [Parte 1: Instalación Automática en Raspberry Pi](#parte-1-instalación-automática-en-raspberry-pi)
-- [Parte 2: Compilación y Ejecución de la App Android](#parte-2-compilación-y-ejecución-de-la-app-android)
-- [Parte 3: Compilación e Instalador Personalizado de Escritorio (Windows)](#parte-3-compilación-e-instalador-personalizado-de-escritorio-windows)
-- [Actualización Rápida desde GitHub](#actualización-rápida-desde-github)
-- [Solución de Problemas Frecuentes (DHT11 y Empaquetado Windows)](#-solución-de-problemas-frecuentes)
+    - [Parte 1: Instalación Automática en Raspberry Pi](#parte-1-instalación-automática-en-raspberry-pi)
+    - [Parte 2: Compilación y Ejecución de la App Android](#parte-2-compilación-y-ejecución-de-la-app-android)
+    - [Parte 3: Compilación e Instalador Personalizado de Escritorio (Windows)](#parte-3-compilación-e-instalador-personalizado-de-escritorio-windows)
+    - [Actualización Rápida desde GitHub](#actualización-rápida-desde-github)
+    - [Solución de Problemas Frecuentes (DHT11 y Empaquetado Windows)](#-solución-de-problemas-frecuentes)
 7. [Especificación de la API REST](#-especificación-de-la-api-rest)
 8. [Autoría y Contexto Académico](#-autoría-y-contexto-académico)
 
@@ -64,7 +64,7 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 - **Interfaz Panorámica con Barra Lateral:** Navegación estructurada por pestañas (**Inicio**, **Control**, **Sistema** e **Historial**) con indicador de estado de la Raspberry Pi en el pie lateral y alerta visual cuando salta la alarma PIR.
 - **Control por Voz y Síntesis Nativa en Windows:** Reconocimiento de voz en español (`es-ES`) y respuestas habladas mediante `System.Speech` invocado desde PowerShell, además de entrada manual de comandos/canciones por texto.
 - **Identidad Visual e Icono Propio:** Icono personalizado de ventana y barra de tareas (`icono.png` cargado mediante `BitmapPainter`), e icono nativo de Windows (`icono.ico`) integrado en el ejecutable, accesos directos y desinstalador.
-- **Instalador Personalizado (Inno Setup):** Asistente en español (`OnceIoT-Setup-1.0.0.exe`) con pantalla de bienvenida personalizada (`DisableWelcomePage=no`), resumen de funcionalidades de **Once IoT**, color corporativo (`WizardImageBackColor=$1604D9` en formato BGR), metadatos oficiales (`UPV-IoT`), creación de acceso directo en el escritorio y apertura automática al finalizar.
+- **Instalador Personalizado (Inno Setup):** Asistente en español (`OnceIoT-Setup-1.0.0.exe`) con pantalla de bienvenida personalizada (`DisableWelcomePage=no`), resumen de funcionalidades de **Once IoT**, color corporativo (`WizardImageBackColor=$1604D9` en formato BGR), banner lateral (`banner_lateral.bmp`), logo superior (`logo_pequeno.bmp`), metadatos oficiales (`UPV-IoT`), creación de acceso directo en el escritorio y apertura automática al finalizar.
 
 ### 🍓 Nodo Embebido y Backend (Raspberry Pi)
 - **API REST Asíncrona:** Endpoints estructurados con validación de datos mediante `Pydantic`.
@@ -128,12 +128,15 @@ Once_IoT/
 │           └── icono.ico                        # Icono nativo Windows para .exe, accesos directos e instalador
 ├── installer/
 │   ├── OnceIoT.iss                              # Script Inno Setup personalizado (UPV-IoT / Once IoT)
-│   └── output/
+│   ├── banner_lateral.bmp                       # Banner lateral de bienvenida (164×314 px)
+│   ├── logo_pequeno.bmp                         # Logotipo pequeño de cabecera (55×58 px)
+│   └── output/                                  # Ignorado en Git (.gitignore)
 │       └── OnceIoT-Setup-1.0.0.exe              # Instalador final generado por Inno Setup
 ├── backend_raspberry/
 │   ├── main.py                                  # Servidor FastAPI, GPIO (LEDs/DHT11/HC-SR04/PIR), caché DHT11 y mpv
 │   ├── requirements.txt                         # Dependencias Python (incluye adafruit-blinka y adafruit-circuitpython-dht)
 │   └── instalar.sh                              # Script de instalación automática (alsa-utils y systemd)
+├── .gitignore                                   # Excluye desktopApp/build/ e installer/output/
 ├── build.gradle.kts                             # Configuración de compilación y dependencias Android
 └── README.md                                    # Documentación técnica del sistema
 ```
@@ -162,7 +165,7 @@ Once_IoT/
    ```
 
 3. **Salida de audio:**
-- PipeWire enruta el audio (tanto la música de YouTube como la alarma PIR con `mpv`) automáticamente hacia el monitor **HDMI** conectado o hacia cualquier dispositivo **Bluetooth** emparejado desde el escritorio de Raspberry Pi OS.
+    - PipeWire enruta el audio (tanto la música de YouTube como la alarma PIR con `mpv`) automáticamente hacia el monitor **HDMI** conectado o hacia cualquier dispositivo **Bluetooth** emparejado desde el escritorio de Raspberry Pi OS.
 
 ---
 
@@ -193,14 +196,18 @@ El módulo `desktopApp` está configurado con `jvmToolchain(17)` y `javaHome` ap
 2. **Generar el instalador profesional personalizado con Inno Setup:**
     - Abre **`installer\OnceIoT.iss`** con **Inno Setup Compiler**.
     - Pulsa **Build → Compile** (`F9`).
-    - El instalador final **`OnceIoT-Setup-1.0.0.exe`** se genera en **`installer\output\`** con el icono corporativo, pantalla de bienvenida personalizada en español, color lateral rojo (`#D90416` en BGR: `$1604D9`), acceso directo en el escritorio y **`UPV-IoT`** como editor en *Aplicaciones instaladas* de Windows.
+    - El instalador final **`OnceIoT-Setup-1.0.0.exe`** se genera en **`installer\output\`** con el icono corporativo, pantalla de bienvenida personalizada en español, color lateral rojo (`#D90416` en BGR: `$1604D9`), `banner_lateral.bmp` (`164×314 px`), `logo_pequeno.bmp` (`55×58 px`), acceso directo en el escritorio y **`UPV-IoT`** como editor en *Aplicaciones instaladas* de Windows.
 
-3. **(Opcional) Banners gráficos en Inno Setup:**
-    - Puedes añadir un banner lateral **`installer\banner_lateral.bmp`** (`164×314 px`) y un logotipo pequeño **`installer\logo_pequeno.bmp`** (`55×58 px`) descomentando las líneas `WizardImageFile` y `WizardSmallImageFile` en `installer/OnceIoT.iss`.
-
-4. **Nota sobre la firma de código y "Editor desconocido" en Windows:**
+3. **Nota sobre la firma de código y "Editor desconocido" en Windows:**
     - Aunque `AppPublisher=UPV-IoT` muestra **`UPV-IoT`** en *Configuración → Aplicaciones instaladas* y en las propiedades del archivo, la ventana de permisos (UAC) de Windows exige una **firma digital** para ocultar *"Editor desconocido"*.
     - Para demostraciones locales se puede firmar el `.exe` con un certificado autofirmado desde PowerShell como Administrador (`New-SelfSignedCertificate` + `Set-AuthenticodeSignature`). Para distribución pública en cualquier PC del mundo se requiere un certificado de firma de código comercial (OV/EV o Azure Trusted Signing) aplicado con `signtool.exe`.
+
+4. **Control de versiones (`.gitignore`):**
+    - Los archivos temporales de Gradle/`jpackage` y los instaladores compilados no se suben al repositorio gracias a las reglas en `.gitignore`:
+      ```gitignore
+      desktopApp/build/
+      installer/output/
+      ```
 
 ---
 
@@ -245,3 +252,12 @@ El servidor expone una documentación interactiva autogenerada en `http://<IP_RA
 | `GET` | `/estado-completo` | — | JSON con el estado booleano de los 4 LEDs, lecturas de sensores (DHT11 con caché de 2.5 s y HC-SR04), estado de la alarma (`alarma_armada`, `alarma_sonando`), telemetría (CPU/RAM/Disco), inventario de dispositivos e historial de eventos. |
 | `POST` | `/led/{nombre}/{estado}` | `nombre`: `verde`, `amarillo`, `rojo`, `blanco`<br>`estado`: `on`, `off` | Activa o desactiva el pin GPIO correspondiente y registra la operación en SQLite. |
 | `POST` | `/alarma/{accion}` | `accion`: `armar`, `desarmar`, `silenciar` | Controla el estado de la alarma PIR y detiene al instante el proceso `mpv` si está sonando. Devuelve `{"alarma_armada": bool, "alarma_sonando": bool}`. |
+| `POST` | `/reproducir` | `{"cancion": "nombre"}` | Busca el audio en YouTube (`yt-dlp`) y lo reproduce sin vídeo mediante `mpv` sobre PipeWire (HDMI / Bluetooth). |
+| `POST` | `/parar-musica` | — | Detiene inmediatamente cualquier reproducción de música activa. |
+
+---
+
+## 🎓 Autoría y Contexto Académico
+
+- **Autores:** Izan Espinosa Servin, Yerai y Marcos
+- **Contexto:** Proyecto desarrollado en el marco del **Máster en Internet of Things (IoT)** de la **Universitat Politècnica de València (UPV)**, aplicando la línea gráfica de **Talento Digital · Fundación ONCE**.
