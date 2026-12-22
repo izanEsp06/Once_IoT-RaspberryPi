@@ -18,6 +18,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -102,6 +103,14 @@ private val TalentoDarkColorScheme = darkColorScheme(
     outline = CardBorderDark
 )
 
+// Apartados de la barra inferior
+enum class AppTab(val titulo: String, val icono: String) {
+    INICIO("Inicio", "🏠"),
+    CONTROL("Control", "💡"),
+    SISTEMA("Sistema", "📊"),
+    HISTORIAL("Historial", "📋")
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,6 +142,8 @@ fun DashboardScreen(esModoOscuro: Boolean) {
     val textoSecundario = MaterialTheme.colorScheme.onSurfaceVariant
     val fondoApp = MaterialTheme.colorScheme.background
     val bordeTarjeta = MaterialTheme.colorScheme.outline
+
+    var tabActual by remember { mutableStateOf(AppTab.INICIO) }
 
     var ipInput by remember { mutableStateOf(prefs.getString("rpi_ip", "") ?: "") }
     var ipActiva by remember { mutableStateOf("") }
@@ -390,557 +401,628 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(fondoApp)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        // Barra superior con los 4 colores de Talento Digital
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-        ) {
-            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoYellow))
-            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoGreen))
-            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoBlue))
-            Box(Modifier.weight(1f).fillMaxHeight().background(OnceRed))
-        }
+    val alarmaSonando = estado?.alarma_sonando == true
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Cabecera estilo Talento Digital · Fundación ONCE
-            item {
+    Scaffold(
+        containerColor = fondoApp,
+        bottomBar = {
+            Surface(
+                color = if (esModoOscuro) CardDarkBg else Color.White,
+                shadowElevation = 8.dp
+            ) {
                 Column {
+                    HorizontalDivider(color = bordeTarjeta, thickness = 1.dp)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = buildAnnotatedString {
-                                    withStyle(SpanStyle(color = textoPrincipal, fontWeight = FontWeight.Bold)) {
-                                        append("talento ")
-                                    }
-                                    withStyle(SpanStyle(color = OnceRed, fontWeight = FontWeight.Bold)) {
-                                        append("digital")
-                                    }
-                                },
-                                fontSize = 26.sp
-                            )
-                            Text(
-                                text = "Fundación ONCE · Control Raspberry Pi",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = textoSecundario
-                            )
-                        }
-                        TrebolLogoBadge(arcColor = if (esModoOscuro) Color(0xFFB0B5C0) else TalentoAnthracite)
-                    }
+                        AppTab.entries.forEach { tab ->
+                            val seleccionado = tab == tabActual
+                            val colorTab = if (seleccionado) OnceRed else textoSecundario.copy(alpha = 0.7f)
+                            val mostrarAlerta = tab == AppTab.CONTROL && alarmaSonando
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(thickness = 2.dp, color = OnceRed)
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = ipInput,
-                            onValueChange = { ipInput = it },
-                            label = { Text("IP Raspberry Pi") },
-                            placeholder = { Text("Ej: 192.168.1.50", color = textoSecundario) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = OnceRed,
-                                focusedLabelColor = OnceRed,
-                                unfocusedBorderColor = textoSecundario.copy(alpha = 0.5f),
-                                focusedTextColor = textoPrincipal,
-                                unfocusedTextColor = textoPrincipal,
-                                cursorColor = OnceRed
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            enabled = !conectando,
-                            onClick = {
-                                val limpia = ipInput.trim()
-                                if (limpia.isEmpty()) {
-                                    Toast.makeText(context, "Introduce la IP de la Raspberry Pi", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    prefs.edit { putString("rpi_ip", limpia) }
-                                    ipActiva = limpia
-                                    intentoTrigger++
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = OnceRed,
-                                disabledContainerColor = OnceRed.copy(alpha = 0.6f),
-                                disabledContentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
-                        ) {
-                            Text(
-                                text = if (conectando) "Conectando..." else "Conectar",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    if (conectando || conectado || errorConexion != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        when {
-                            conectando -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp,
-                                        color = TalentoBlue
-                                    )
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { tabActual = tab }
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(contentAlignment = Alignment.TopEnd) {
                                     Text(
-                                        text = "Conectando con $ipActiva...",
-                                        color = TalentoBlue,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = tab.icono,
+                                        fontSize = 20.sp,
+                                        color = colorTab
                                     )
+                                    if (mostrarAlerta) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(OnceRed)
+                                        )
+                                    }
                                 }
-                            }
-                            conectado -> {
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "● Conectado a $ipActiva:8000",
-                                    color = TalentoGreen,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            errorConexion != null -> {
-                                Text(
-                                    text = errorConexion!!,
-                                    color = OnceRed,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
+                                    text = tab.titulo,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Normal,
+                                    color = colorTab
                                 )
                             }
                         }
                     }
                 }
             }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(fondoApp)
+        ) {
+            // Barra superior con los 4 colores de Talento Digital
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+            ) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(TalentoYellow))
+                Box(Modifier.weight(1f).fillMaxHeight().background(TalentoGreen))
+                Box(Modifier.weight(1f).fillMaxHeight().background(TalentoBlue))
+                Box(Modifier.weight(1f).fillMaxHeight().background(OnceRed))
+            }
 
-            // Tarjeta ÚNICA: Control por Voz (LEDs, Música, Temperatura, Humedad y Alarma)
-            item {
-                BrandCard {
-                    Text(
-                        text = "Control por Voz",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = textoPrincipal
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "LEDs, música (YouTube HDMI), temperatura, humedad y alarma",
-                        fontSize = 12.sp,
-                        color = textoSecundario
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val cancion = estado?.cancion_actual
-                    if (!cancion.isNullOrBlank()) {
+            // Cabecera fija estilo Talento Digital · Fundación ONCE
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
                         Text(
-                            text = "Sonando: $cancion",
-                            color = TalentoGreen,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
+                            text = buildAnnotatedString {
+                                withStyle(SpanStyle(color = textoPrincipal, fontWeight = FontWeight.Bold)) {
+                                    append("talento ")
+                                }
+                                withStyle(SpanStyle(color = OnceRed, fontWeight = FontWeight.Bold)) {
+                                    append("digital")
+                                }
+                            },
+                            fontSize = 26.sp
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
-
-                    if (ultimoComandoVoz != null) {
                         Text(
-                            text = "Escuchado: \"$ultimoComandoVoz\"",
-                            fontSize = 12.sp,
+                            text = "Fundación ONCE · ${tabActual.titulo}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = textoSecundario
                         )
                     }
-                    if (respuestaVoz != null) {
-                        Text(
-                            text = respuestaVoz!!,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TalentoBlue
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
-                            onClick = {
-                                if (ipActiva.isBlank()) {
-                                    Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
-                                    return@Button
-                                }
-                                val permiso = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.RECORD_AUDIO
-                                )
-                                if (permiso == PackageManager.PERMISSION_GRANTED) {
-                                    abrirMicrofonoUnificado()
-                                } else {
-                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        ) {
-                            Text("\uD83C\uDFA4 Controlar por voz", fontWeight = FontWeight.Bold)
-                        }
-
-                        if (!cancion.isNullOrBlank()) {
-                            OutlinedButton(
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.5.dp, textoPrincipal.copy(alpha = 0.7f)),
-                                onClick = {
-                                    if (ipActiva.isBlank()) return@OutlinedButton
-                                    scope.launch {
-                                        try {
-                                            RetrofitClient.getApi(ipActiva).pararMusica()
-                                            estado = RetrofitClient.getApi(ipActiva).getEstado()
-                                        } catch (_: Exception) { }
-                                    }
-                                }
-                            ) {
-                                Text("Parar", color = textoPrincipal, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    TrebolLogoBadge(arcColor = if (esModoOscuro) Color(0xFFB0B5C0) else TalentoAnthracite)
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(thickness = 2.dp, color = OnceRed)
             }
 
-            // Control de los 4 LED (Verde, Amarillo, Rojo, Blanco)
-            item {
-                BrandCard {
-                    Text(
-                        text = "Control de LED",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = textoPrincipal
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+            // Contenido por sección
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                when (tabActual) {
+                    AppTab.INICIO -> {
+                        item {
+                            BrandCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = ipInput,
+                                        onValueChange = { ipInput = it },
+                                        label = { Text("IP Raspberry Pi") },
+                                        placeholder = { Text("Ej: 192.168.1.50", color = textoSecundario) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = OnceRed,
+                                            focusedLabelColor = OnceRed,
+                                            unfocusedBorderColor = textoSecundario.copy(alpha = 0.5f),
+                                            focusedTextColor = textoPrincipal,
+                                            unfocusedTextColor = textoPrincipal,
+                                            cursorColor = OnceRed
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        enabled = !conectando,
+                                        onClick = {
+                                            val limpia = ipInput.trim()
+                                            if (limpia.isEmpty()) {
+                                                Toast.makeText(context, "Introduce la IP de la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                prefs.edit { putString("rpi_ip", limpia) }
+                                                ipActiva = limpia
+                                                intentoTrigger++
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = OnceRed,
+                                            disabledContainerColor = OnceRed.copy(alpha = 0.6f),
+                                            disabledContentColor = Color.White
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                                    ) {
+                                        Text(
+                                            text = if (conectando) "Conectando..." else "Conectar",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
 
-                    val ledsMap = estado?.leds ?: linkedMapOf(
-                        "verde" to false,
-                        "amarillo" to false,
-                        "rojo" to false,
-                        "blanco" to false
-                    )
-                    ledsMap.forEach { (nombre, encendido) ->
-                        val colorLed = when (nombre.lowercase()) {
-                            "verde" -> TalentoGreen
-                            "amarillo" -> TalentoYellow
-                            "rojo" -> OnceRed
-                            "blanco" -> Color.White
-                            else -> TalentoBlue
+                                if (conectando || conectado || errorConexion != null) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    when {
+                                        conectando -> {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = TalentoBlue
+                                                )
+                                                Text(
+                                                    text = "Conectando con $ipActiva...",
+                                                    color = TalentoBlue,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                        conectado -> {
+                                            Text(
+                                                text = "● Conectado a $ipActiva:8000",
+                                                color = TalentoGreen,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        errorConexion != null -> {
+                                            Text(
+                                                text = errorConexion!!,
+                                                color = OnceRed,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(if (encendido) colorLed else colorLed.copy(alpha = 0.25f))
-                                        .border(
-                                            width = 1.5.dp,
-                                            color = if (nombre.lowercase() == "blanco") textoSecundario else colorLed,
-                                            shape = CircleShape
-                                        )
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
+                        // Tarjeta ÚNICA: Control por Voz
+                        item {
+                            BrandCard {
                                 Text(
-                                    text = "LED ${nombre.replaceFirstChar { it.uppercase() }}",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    text = "Control por Voz",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
                                     color = textoPrincipal
                                 )
-                            }
-                            Switch(
-                                checked = encendido,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = if (nombre.lowercase() == "blanco" && esModoOscuro) DarkBg else Color.White,
-                                    checkedTrackColor = if (nombre.lowercase() == "blanco") {
-                                        if (esModoOscuro) Color(0xFFE0E0E0) else TalentoAnthracite
-                                    } else colorLed,
-                                    uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = if (esModoOscuro) Color(0xFF3A3F4B) else Color(0xFFD0D5DD)
-                                ),
-                                onCheckedChange = { nuevoEstado ->
-                                    if (ipActiva.isBlank()) {
-                                        Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
-                                        return@Switch
-                                    }
-                                    val accion = if (nuevoEstado) "on" else "off"
-                                    scope.launch {
-                                        try {
-                                            RetrofitClient.getApi(ipActiva).cambiarLed(nombre, accion)
-                                            estado = RetrofitClient.getApi(ipActiva).getEstado()
-                                        } catch (_: Exception) { }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "LEDs, música (YouTube HDMI), temperatura, humedad y alarma",
+                                    fontSize = 12.sp,
+                                    color = textoSecundario
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
 
-            // Alarma PIR (Control y estado en tiempo real)
-            item {
-                val armada = estado?.alarma_armada == true
-                val sonando = estado?.alarma_sonando == true
-
-                BrandCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Alarma PIR",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                color = textoPrincipal
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = when {
-                                    sonando -> "⚠ ¡INTRUSO DETECTADO! Alarma sonando"
-                                    armada -> "Armada · Vigilando movimiento"
-                                    else -> "Desarmada"
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = when {
-                                    sonando -> OnceRed
-                                    armada -> TalentoGreen
-                                    else -> textoSecundario
-                                }
-                            )
-                        }
-
-                        Switch(
-                            checked = armada,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = if (sonando) OnceRed else TalentoGreen,
-                                uncheckedThumbColor = Color.White,
-                                uncheckedTrackColor = if (esModoOscuro) Color(0xFF3A3F4B) else Color(0xFFD0D5DD)
-                            ),
-                            onCheckedChange = { activar ->
-                                if (ipActiva.isBlank()) {
-                                    Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
-                                    return@Switch
-                                }
-                                val accion = if (activar) "armar" else "desarmar"
-                                scope.launch {
-                                    try {
-                                        RetrofitClient.getApi(ipActiva).controlarAlarma(accion)
-                                        estado = RetrofitClient.getApi(ipActiva).getEstado()
-                                    } catch (_: Exception) {
-                                        Toast.makeText(context, "Error controlando alarma", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        )
-                    }
-
-                    if (sonando) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
-                            onClick = {
-                                scope.launch {
-                                    try {
-                                        RetrofitClient.getApi(ipActiva).controlarAlarma("silenciar")
-                                        estado = RetrofitClient.getApi(ipActiva).getEstado()
-                                    } catch (_: Exception) { }
-                                }
-                            }
-                        ) {
-                            Text("Silenciar Alarma", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // Sensores ambientales con colores del logo
-            item {
-                BrandCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        val temp = estado?.sensor?.temperatura?.let { "$it °C" } ?: "-- °C"
-                        val hum = estado?.sensor?.humedad?.let { "$it %" } ?: "-- %"
-                        val dist = estado?.sensor?.distancia_cm?.let { "$it cm" } ?: "-- cm"
-
-                        SensorMetricCol("Temperatura", temp, OnceRed)
-                        SensorMetricCol("Humedad", hum, TalentoBlue)
-                        SensorMetricCol("Distancia", dist, TalentoGreen)
-                    }
-                }
-            }
-
-            // Dispositivos y Estadísticas
-            item {
-                BrandCard {
-                    Text(
-                        text = "Dispositivos y Estadísticas",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = textoPrincipal
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val listaDisp = estado?.dispositivos ?: emptyList()
-                    if (listaDisp.isEmpty()) {
-                        Text(
-                            text = when {
-                                ipActiva.isBlank() -> "Introduce una IP arriba para ver los dispositivos."
-                                conectando -> "Buscando dispositivos en la Raspberry Pi..."
-                                else -> "Esperando conexión con la Raspberry Pi..."
-                            },
-                            color = textoSecundario,
-                            fontSize = 14.sp
-                        )
-                    } else {
-                        listaDisp.forEach { disp ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                val cancion = estado?.cancion_actual
+                                if (!cancion.isNullOrBlank()) {
                                     Text(
-                                        text = disp.nombre,
-                                        fontSize = 14.sp,
+                                        text = "Sonando: $cancion",
+                                        color = TalentoGreen,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = textoPrincipal
+                                        fontSize = 14.sp
                                     )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
+
+                                if (ultimoComandoVoz != null) {
                                     Text(
-                                        text = disp.tipo,
+                                        text = "Escuchado: \"$ultimoComandoVoz\"",
                                         fontSize = 12.sp,
                                         color = textoSecundario
                                     )
                                 }
-                                Text(
-                                    text = disp.valor,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (disp.activo) TalentoGreen else textoSecundario
-                                )
+                                if (respuestaVoz != null) {
+                                    Text(
+                                        text = respuestaVoz!!,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TalentoBlue
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
+                                        onClick = {
+                                            if (ipActiva.isBlank()) {
+                                                Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                                return@Button
+                                            }
+                                            val permiso = ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.RECORD_AUDIO
+                                            )
+                                            if (permiso == PackageManager.PERMISSION_GRANTED) {
+                                                abrirMicrofonoUnificado()
+                                            } else {
+                                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        }
+                                    ) {
+                                        Text("\uD83C\uDFA4 Controlar por voz", fontWeight = FontWeight.Bold)
+                                    }
+
+                                    if (!cancion.isNullOrBlank()) {
+                                        OutlinedButton(
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.5.dp, textoPrincipal.copy(alpha = 0.7f)),
+                                            onClick = {
+                                                if (ipActiva.isBlank()) return@OutlinedButton
+                                                scope.launch {
+                                                    try {
+                                                        RetrofitClient.getApi(ipActiva).pararMusica()
+                                                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                                    } catch (_: Exception) { }
+                                                }
+                                            }
+                                        ) {
+                                            Text("Parar", color = textoPrincipal, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                             }
-                            HorizontalDivider(color = bordeTarjeta)
+                        }
+
+                        // Sensores ambientales con colores del logo
+                        item {
+                            BrandCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    val temp = estado?.sensor?.temperatura?.let { "$it °C" } ?: "-- °C"
+                                    val hum = estado?.sensor?.humedad?.let { "$it %" } ?: "-- %"
+                                    val dist = estado?.sensor?.distancia_cm?.let { "$it cm" } ?: "-- cm"
+
+                                    SensorMetricCol("Temperatura", temp, OnceRed)
+                                    SensorMetricCol("Humedad", hum, TalentoBlue)
+                                    SensorMetricCol("Distancia", dist, TalentoGreen)
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            // Sistema Raspberry Pi (CPU, RAM, Disco)
-            item {
-                BrandCard {
-                    Text(
-                        text = "Sistema Raspberry Pi",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = textoPrincipal
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val sys = estado?.sistema
-                    if (sys != null) {
-                        RecursoBarra("CPU", sys.cpu_porcentaje, "${sys.cpu_porcentaje}%", OnceRed)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        RecursoBarra("RAM", sys.ram_porcentaje, "${sys.ram_porcentaje}%", TalentoBlue)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val pctDisco = ((sys.disco_total_gb - sys.disco_libre_gb) / sys.disco_total_gb) * 100f
-                        RecursoBarra(
-                            "Disco Libre",
-                            pctDisco,
-                            "${sys.disco_libre_gb} GB libres / ${sys.disco_total_gb} GB",
-                            TalentoYellow
-                        )
-                    } else {
-                        Text("Esperando datos del sistema...", color = textoSecundario)
-                    }
-                }
-            }
-
-            // Historial de LED
-            item {
-                Text(
-                    text = "Historial de LED",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = textoPrincipal
-                )
-            }
-
-            val listaHistorial = estado?.historial ?: emptyList()
-            if (listaHistorial.isEmpty()) {
-                item {
-                    Text("Sin registros todavía.", color = textoSecundario, fontSize = 14.sp)
-                }
-            } else {
-                items(listaHistorial) { log ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, bordeTarjeta)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
+                    AppTab.CONTROL -> {
+                        // Control de los 4 LED (Verde, Amarillo, Rojo, Blanco)
+                        item {
+                            BrandCard {
                                 Text(
-                                    text = "LED ${log.led.uppercase()}",
+                                    text = "Control de LED",
                                     fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
                                     color = textoPrincipal
                                 )
-                                Text(log.fecha, fontSize = 12.sp, color = textoSecundario)
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                val ledsMap = estado?.leds ?: linkedMapOf(
+                                    "verde" to false,
+                                    "amarillo" to false,
+                                    "rojo" to false,
+                                    "blanco" to false
+                                )
+                                ledsMap.forEach { (nombre, encendido) ->
+                                    val colorLed = when (nombre.lowercase()) {
+                                        "verde" -> TalentoGreen
+                                        "amarillo" -> TalentoYellow
+                                        "rojo" -> OnceRed
+                                        "blanco" -> Color.White
+                                        else -> TalentoBlue
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (encendido) colorLed else colorLed.copy(alpha = 0.25f))
+                                                    .border(
+                                                        width = 1.5.dp,
+                                                        color = if (nombre.lowercase() == "blanco") textoSecundario else colorLed,
+                                                        shape = CircleShape
+                                                    )
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Text(
+                                                text = "LED ${nombre.replaceFirstChar { it.uppercase() }}",
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = textoPrincipal
+                                            )
+                                        }
+                                        Switch(
+                                            checked = encendido,
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = if (nombre.lowercase() == "blanco" && esModoOscuro) DarkBg else Color.White,
+                                                checkedTrackColor = if (nombre.lowercase() == "blanco") {
+                                                    if (esModoOscuro) Color(0xFFE0E0E0) else TalentoAnthracite
+                                                } else colorLed,
+                                                uncheckedThumbColor = Color.White,
+                                                uncheckedTrackColor = if (esModoOscuro) Color(0xFF3A3F4B) else Color(0xFFD0D5DD)
+                                            ),
+                                            onCheckedChange = { nuevoEstado ->
+                                                if (ipActiva.isBlank()) {
+                                                    Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                                    return@Switch
+                                                }
+                                                val accion = if (nuevoEstado) "on" else "off"
+                                                scope.launch {
+                                                    try {
+                                                        RetrofitClient.getApi(ipActiva).cambiarLed(nombre, accion)
+                                                        estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                                    } catch (_: Exception) { }
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
-                            val colorEstado = if (log.accion == "ENCENDIDO") TalentoGreen else OnceRed
-                            Text(log.accion, color = colorEstado, fontWeight = FontWeight.Bold)
+                        }
+
+                        // Alarma PIR (Control y estado en tiempo real)
+                        item {
+                            val armada = estado?.alarma_armada == true
+                            val sonando = estado?.alarma_sonando == true
+
+                            BrandCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Alarma PIR",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 18.sp,
+                                            color = textoPrincipal
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = when {
+                                                sonando -> "⚠ ¡INTRUSO DETECTADO! Alarma sonando"
+                                                armada -> "Armada · Vigilando movimiento"
+                                                else -> "Desarmada"
+                                            },
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = when {
+                                                sonando -> OnceRed
+                                                armada -> TalentoGreen
+                                                else -> textoSecundario
+                                            }
+                                        )
+                                    }
+
+                                    Switch(
+                                        checked = armada,
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = if (sonando) OnceRed else TalentoGreen,
+                                            uncheckedThumbColor = Color.White,
+                                            uncheckedTrackColor = if (esModoOscuro) Color(0xFF3A3F4B) else Color(0xFFD0D5DD)
+                                        ),
+                                        onCheckedChange = { activar ->
+                                            if (ipActiva.isBlank()) {
+                                                Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
+                                                return@Switch
+                                            }
+                                            val accion = if (activar) "armar" else "desarmar"
+                                            scope.launch {
+                                                try {
+                                                    RetrofitClient.getApi(ipActiva).controlarAlarma(accion)
+                                                    estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, "Error controlando alarma", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+
+                                if (sonando) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
+                                        onClick = {
+                                            scope.launch {
+                                                try {
+                                                    RetrofitClient.getApi(ipActiva).controlarAlarma("silenciar")
+                                                    estado = RetrofitClient.getApi(ipActiva).getEstado()
+                                                } catch (_: Exception) { }
+                                            }
+                                        }
+                                    ) {
+                                        Text("Silenciar Alarma", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AppTab.SISTEMA -> {
+                        // Sistema Raspberry Pi (CPU, RAM, Disco)
+                        item {
+                            BrandCard {
+                                Text(
+                                    text = "Sistema Raspberry Pi",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = textoPrincipal
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                val sys = estado?.sistema
+                                if (sys != null) {
+                                    RecursoBarra("CPU", sys.cpu_porcentaje, "${sys.cpu_porcentaje}%", OnceRed)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    RecursoBarra("RAM", sys.ram_porcentaje, "${sys.ram_porcentaje}%", TalentoBlue)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    val pctDisco = ((sys.disco_total_gb - sys.disco_libre_gb) / sys.disco_total_gb) * 100f
+                                    RecursoBarra(
+                                        "Disco Libre",
+                                        pctDisco,
+                                        "${sys.disco_libre_gb} GB libres / ${sys.disco_total_gb} GB",
+                                        TalentoYellow
+                                    )
+                                } else {
+                                    Text("Esperando datos del sistema...", color = textoSecundario)
+                                }
+                            }
+                        }
+
+                        // Dispositivos y Estadísticas
+                        item {
+                            BrandCard {
+                                Text(
+                                    text = "Dispositivos y Estadísticas",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = textoPrincipal
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                val listaDisp = estado?.dispositivos ?: emptyList()
+                                if (listaDisp.isEmpty()) {
+                                    Text(
+                                        text = when {
+                                            ipActiva.isBlank() -> "Introduce una IP en Inicio para ver los dispositivos."
+                                            conectando -> "Buscando dispositivos en la Raspberry Pi..."
+                                            else -> "Esperando conexión con la Raspberry Pi..."
+                                        },
+                                        color = textoSecundario,
+                                        fontSize = 14.sp
+                                    )
+                                } else {
+                                    listaDisp.forEach { disp ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = disp.nombre,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = textoPrincipal
+                                                )
+                                                Text(
+                                                    text = disp.tipo,
+                                                    fontSize = 12.sp,
+                                                    color = textoSecundario
+                                                )
+                                            }
+                                            Text(
+                                                text = disp.valor,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (disp.activo) TalentoGreen else textoSecundario
+                                            )
+                                        }
+                                        HorizontalDivider(color = bordeTarjeta)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AppTab.HISTORIAL -> {
+                        // Historial de LED
+                        item {
+                            Text(
+                                text = "Historial de LED",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = textoPrincipal
+                            )
+                        }
+
+                        val listaHistorial = estado?.historial ?: emptyList()
+                        if (listaHistorial.isEmpty()) {
+                            item {
+                                Text("Sin registros todavía.", color = textoSecundario, fontSize = 14.sp)
+                            }
+                        } else {
+                            items(listaHistorial) { log ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, bordeTarjeta)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = "LED ${log.led.uppercase()}",
+                                                fontWeight = FontWeight.Bold,
+                                                color = textoPrincipal
+                                            )
+                                            Text(log.fecha, fontSize = 12.sp, color = textoSecundario)
+                                        }
+                                        val colorEstado = if (log.accion == "ENCENDIDO") TalentoGreen else OnceRed
+                                        Text(log.accion, color = colorEstado, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
