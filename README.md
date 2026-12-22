@@ -1,6 +1,6 @@
 # 🏠 Once IoT · Plataforma Integral de Domótica, Seguridad, Telemetría y Multimedia con Raspberry Pi
 
-Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectura cliente-servidor en red local, compuesto por una **aplicación móvil nativa para Android** y un **nodo de control embebido en Raspberry Pi**. Diseñado siguiendo la identidad visual corporativa de **Talento Digital · Fundación ONCE** (con soporte dinámico para **Modo Claro y Modo Oscuro**) y desarrollado como proyecto práctico en el marco del **Máster en Internet of Things (IoT) de la Universitat Politècnica de València (UPV)**.
+Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectura cliente-servidor en red local, compuesto por una **aplicación móvil nativa para Android**, una **aplicación de escritorio para Windows (Compose for Desktop)** y un **nodo de control embebido en Raspberry Pi**. Diseñado siguiendo la identidad visual corporativa de **Talento Digital · Fundación ONCE** (con soporte dinámico para **Modo Claro y Modo Oscuro**) y desarrollado como proyecto práctico en el marco del **Máster en Internet of Things (IoT) de la Universitat Politècnica de València (UPV)** bajo el editor **UPV-IoT**.
 
 ---
 
@@ -14,8 +14,9 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 6. [Despliegue Paso a Paso desde Cero](#-despliegue-paso-a-paso-desde-cero)
 - [Parte 1: Instalación Automática en Raspberry Pi](#parte-1-instalación-automática-en-raspberry-pi)
 - [Parte 2: Compilación y Ejecución de la App Android](#parte-2-compilación-y-ejecución-de-la-app-android)
+- [Parte 3: Compilación e Instalador Personalizado de Escritorio (Windows)](#parte-3-compilación-e-instalador-personalizado-de-escritorio-windows)
 - [Actualización Rápida desde GitHub](#actualización-rápida-desde-github)
-- [Solución de Problemas Frecuentes (DHT11)](#-solución-de-problemas-frecuentes-dht11)
+- [Solución de Problemas Frecuentes (DHT11 y Empaquetado Windows)](#-solución-de-problemas-frecuentes)
 7. [Especificación de la API REST](#-especificación-de-la-api-rest)
 8. [Autoría y Contexto Académico](#-autoría-y-contexto-académico)
 
@@ -23,24 +24,25 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 
 ## 🎯 Visión General y Arquitectura
 
-**Once IoT** establece un canal de comunicación bidireccional de baja latencia entre un dispositivo Android y una **Raspberry Pi** conectados a la misma red Wi-Fi mediante peticiones HTTP/JSON sobre el puerto `8000`:
+**Once IoT** establece un canal de comunicación bidireccional de baja latencia entre los clientes (**Android** y **Windows Desktop**) y una **Raspberry Pi** conectados a la misma red Wi-Fi/LAN mediante peticiones HTTP/JSON sobre el puerto `8000`:
 
 ```text
-┌─────────────────────────────┐         HTTP / JSON (Puerto 8000)         ┌─────────────────────────────┐
-│      Cliente Android        │ ◄───────────────────────────────────────► │     Nodo Raspberry Pi       │
-│  (Kotlin + Jetpack Compose) │     GET /estado-completo (cada 800 ms)    │     (FastAPI + Uvicorn)     │
-│                             │     POST /led/{nombre}/{estado}           │                             │
-│  • Interfaz Material 3      │     POST /alarma/{accion}                 │  • Control GPIO (4 LEDs)    │
-│  • Voz (LEDs y Música)      │     POST /reproducir                      │  • Alarma PIR (GPIO 25)     │
-│  • Tema Claro/Oscuro Auto   │     POST /parar-musica                    │  • DHT11 (GPIO 18 + caché)  │
-└─────────────────────────────┘                                           │  • HC-SR04 (GPIO 5 / 6)     │
-                                                                          │  • Audio mpv / PipeWire     │
-                                                                          │  • Persistencia SQLite3     │
-                                                                          └─────────────────────────────┘
+┌──────────────────────────────┐         HTTP / JSON (Puerto 8000)         ┌─────────────────────────────┐
+│  Clientes Android & Windows  │ ◄───────────────────────────────────────► │     Nodo Raspberry Pi       │
+│  (Kotlin + Jetpack Compose / │     GET /estado-completo (cada 800 ms)    │     (FastAPI + Uvicorn)     │
+│    Compose for Desktop)      │     POST /led/{nombre}/{estado}           │                             │
+│                              │     POST /alarma/{accion}                 │  • Control GPIO (4 LEDs)    │
+│  • Interfaz Material 3       │     POST /reproducir                      │  • Alarma PIR (GPIO 25)     │
+│  • Voz (Android / Windows)   │     POST /parar-musica                    │  • DHT11 (GPIO 18 + caché)  │
+│  • Tema Claro/Oscuro Auto    │                                           │  • HC-SR04 (GPIO 5 / 6)     │
+└──────────────────────────────┘                                           │  • Audio mpv / PipeWire     │
+                                                                           │  • Persistencia SQLite3     │
+                                                                           └─────────────────────────────┘
 ```
 
 1. **Capa de Presentación (Cliente Android):** Desarrollada en Kotlin con Jetpack Compose. Gestiona la conexión dinámica por dirección IP, captura comandos de voz para **LEDs** y **música** mediante el micrófono del smartphone y realiza sondeo periódico (*polling* cada **800 ms** mediante corrutinas) para actualizar en tiempo real la telemetría, la alarma PIR y el estado de los actuadores.
-2. **Capa de Control y Servicio (Servidor Raspberry Pi):** Implementada en Python mediante `FastAPI` y ejecutada sobre `Uvicorn` como servicio del sistema (`systemd`). Traduce las peticiones REST en señales eléctricas sobre los pines **GPIO**, monitoriza el **sensor PIR de movimiento**, consulta el sensor ambiental **DHT11** (con **caché de lectura de 2.5 s** para evitar saturación) y el ultrasónico **HC-SR04**, audita los recursos del hardware e interfaces conectadas, gestiona la reproducción de audio de YouTube y la sirena de alarma mediante **`mpv`** sobre **PipeWire (HDMI / Bluetooth)** y persiste los eventos en una base de datos relacional **SQLite**.
+2. **Capa de Presentación (Cliente de Escritorio Windows):** Desarrollada en Kotlin con **Compose for Desktop** (`desktopApp`). Ofrece un panel panorámico horizontal con barra lateral de navegación, estado de conexión persistente (`java.util.prefs.Preferences`), icono personalizado (`icono.png` / `icono.ico`), síntesis y reconocimiento de voz nativos de Windows mediante `System.Speech` (PowerShell), y empaquetado profesional con **Inno Setup**.
+3. **Capa de Control y Servicio (Servidor Raspberry Pi):** Implementada en Python mediante `FastAPI` y ejecutada sobre `Uvicorn` como servicio del sistema (`systemd`). Traduce las peticiones REST en señales eléctricas sobre los pines **GPIO**, monitoriza el **sensor PIR de movimiento**, consulta el sensor ambiental **DHT11** (con **caché de lectura de 2.5 s** para evitar saturación) y el ultrasónico **HC-SR04**, audita los recursos del hardware e interfaces conectadas, gestiona la reproducción de audio de YouTube y la sirena de alarma mediante **`mpv`** sobre **PipeWire (HDMI / Bluetooth)** y persiste los eventos en una base de datos relacional **SQLite**.
 
 ---
 
@@ -58,6 +60,12 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 - **Auditoría e Historial Persistente:** Visualización cronológica de los últimos 15 eventos de conmutación de los LEDs con marca de tiempo exacta.
 - **Identidad Visual Corporativa Adaptativa:** Diseño bajo Material Design 3 basado en la paleta oficial de *Talento Digital · Fundación ONCE* (`#D90416`, `#4A4A4A`, `#FFD600`, `#00A651`, `#0088CE`), con logotipo vectorial dibujado mediante `Canvas` y adaptación automática al modo claro u oscuro del sistema operativo (`isSystemInDarkTheme()`).
 
+### 🖥️ Aplicación de Escritorio (Frontend Windows · `desktopApp`)
+- **Interfaz Panorámica con Barra Lateral:** Navegación estructurada por pestañas (**Inicio**, **Control**, **Sistema** e **Historial**) con indicador de estado de la Raspberry Pi en el pie lateral y alerta visual cuando salta la alarma PIR.
+- **Control por Voz y Síntesis Nativa en Windows:** Reconocimiento de voz en español (`es-ES`) y respuestas habladas mediante `System.Speech` invocado desde PowerShell, además de entrada manual de comandos/canciones por texto.
+- **Identidad Visual e Icono Propio:** Icono personalizado de ventana y barra de tareas (`icono.png` cargado mediante `BitmapPainter`), e icono nativo de Windows (`icono.ico`) integrado en el ejecutable, accesos directos y desinstalador.
+- **Instalador Personalizado (Inno Setup):** Asistente en español (`OnceIoT-Setup-1.0.0.exe`) con pantalla de bienvenida personalizada (`DisableWelcomePage=no`), resumen de funcionalidades de **Once IoT**, color corporativo (`WizardImageBackColor=$1604D9` en formato BGR), metadatos oficiales (`UPV-IoT`), creación de acceso directo en el escritorio y apertura automática al finalizar.
+
 ### 🍓 Nodo Embebido y Backend (Raspberry Pi)
 - **API REST Asíncrona:** Endpoints estructurados con validación de datos mediante `Pydantic`.
 - **Lectura Estable del DHT11 con Caché (2.5 s):** Dado que la app consulta `/estado-completo` cada **800 ms** y el DHT11 físico solo admite una lectura cada ~2 segundos, `main.py` incorpora una caché temporal (`ultima_temp`, `ultima_hum`, `ultima_lectura_dht`) que mantiene siempre el último valor válido y evita saturar el sensor o devolver `null`. Además, se inicializa con `adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"))` **sin `use_pulseio=False`** para evitar lecturas vacías (`None`).
@@ -74,6 +82,7 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 | Capa | Tecnologías y Librerías |
 | :--- | :--- |
 | **Aplicación Móvil (Android)** | Kotlin, Jetpack Compose, Material Design 3, Retrofit 2, Gson Converter, Kotlin Coroutines, Android Speech API |
+| **Aplicación de Escritorio (Windows)** | Kotlin, Compose for Desktop (`1.7.3`), Material 3, Retrofit 2, Gson, Coroutines Swing, JDK 17 (Eclipse Adoptium + `jpackage`), `System.Speech`, Inno Setup |
 | **Backend y API (Raspberry Pi)** | Python 3, FastAPI, Uvicorn, Pydantic, SQLite3, `psutil`, `systemd` |
 | **Hardware y Multimedia** | `gpiozero` (`LED`, `DistanceSensor`, `MotionSensor`), `lgpio`, `adafruit-blinka`, `adafruit-circuitpython-dht` (DHT11), `mpv`, `alsa-utils`, `yt-dlp`, `PipeWire` |
 
@@ -108,6 +117,19 @@ Once_IoT/
 │       └── java/com/example/once_iot/
 │           ├── MainActivity.kt                  # UI Jetpack Compose, Alarma PIR, voz, temas y logo
 │           └── RpiNetwork.kt                    # Modelos de datos (DTOs), cliente Retrofit y endpoints
+├── desktopApp/
+│   ├── build.gradle.kts                         # Compose Desktop, JDK 17 (javaHome) y metadatos UPV-IoT
+│   └── src/main/
+│       ├── kotlin/com/example/once_iot/
+│       │   ├── Main.kt                          # Dashboard horizontal, sidebar, voz Windows e icono
+│       │   └── RpiNetwork.kt                    # Cliente Retrofit y DTOs compartidos
+│       └── resources/
+│           ├── icono.png                        # Icono de ventana y barra de tareas (Compose)
+│           └── icono.ico                        # Icono nativo Windows para .exe, accesos directos e instalador
+├── installer/
+│   ├── OnceIoT.iss                              # Script Inno Setup personalizado (UPV-IoT / Once IoT)
+│   └── output/
+│       └── OnceIoT-Setup-1.0.0.exe              # Instalador final generado por Inno Setup
 ├── backend_raspberry/
 │   ├── main.py                                  # Servidor FastAPI, GPIO (LEDs/DHT11/HC-SR04/PIR), caché DHT11 y mpv
 │   ├── requirements.txt                         # Dependencias Python (incluye adafruit-blinka y adafruit-circuitpython-dht)
@@ -125,7 +147,7 @@ Once_IoT/
 1. **Clonar el repositorio y ejecutar el instalador:**
    ```bash
    sudo apt update && sudo apt install -y git
-   git clone [https://github.com/izanEsp06/Once_IoT-RaspberryPi.git](https://github.com/izanEsp06/Once_IoT-RaspberryPi.git)
+   git clone https://github.com/izanEsp06/Once_IoT-RaspberryPi.git
    cd Once_IoT-RaspberryPi
    sed -i 's/\r$//' backend_raspberry/instalar.sh
    chmod +x backend_raspberry/instalar.sh
@@ -153,6 +175,35 @@ Once_IoT/
 
 ---
 
+### Parte 3: Compilación e Instalador Personalizado de Escritorio (Windows)
+
+El módulo `desktopApp` está configurado con `jvmToolchain(17)` y `javaHome` apuntando a un **JDK 17 completo** (Eclipse Adoptium, que incluye `jpackage.exe`), además de los metadatos oficiales de **`UPV-IoT`** e iconos en `desktopApp/src/main/resources/`.
+
+1. **Generar instaladores básicos o la carpeta portable desde PowerShell:**
+   ```powershell
+   # Carpeta portable lista para empaquetar con Inno Setup
+   .\gradlew.bat :desktopApp:createDistributable
+
+   # O paquetes directos generados por Gradle / jpackage
+   .\gradlew.bat :desktopApp:packageExe
+   .\gradlew.bat :desktopApp:packageMsi
+   ```
+   *(El resultado portable se guarda en `desktopApp\build\compose\binaries\main\app\OnceIoT\`.)*
+
+2. **Generar el instalador profesional personalizado con Inno Setup:**
+    - Abre **`installer\OnceIoT.iss`** con **Inno Setup Compiler**.
+    - Pulsa **Build → Compile** (`F9`).
+    - El instalador final **`OnceIoT-Setup-1.0.0.exe`** se genera en **`installer\output\`** con el icono corporativo, pantalla de bienvenida personalizada en español, color lateral rojo (`#D90416` en BGR: `$1604D9`), acceso directo en el escritorio y **`UPV-IoT`** como editor en *Aplicaciones instaladas* de Windows.
+
+3. **(Opcional) Banners gráficos en Inno Setup:**
+    - Puedes añadir un banner lateral **`installer\banner_lateral.bmp`** (`164×314 px`) y un logotipo pequeño **`installer\logo_pequeno.bmp`** (`55×58 px`) descomentando las líneas `WizardImageFile` y `WizardSmallImageFile` en `installer/OnceIoT.iss`.
+
+4. **Nota sobre la firma de código y "Editor desconocido" en Windows:**
+    - Aunque `AppPublisher=UPV-IoT` muestra **`UPV-IoT`** en *Configuración → Aplicaciones instaladas* y en las propiedades del archivo, la ventana de permisos (UAC) de Windows exige una **firma digital** para ocultar *"Editor desconocido"*.
+    - Para demostraciones locales se puede firmar el `.exe` con un certificado autofirmado desde PowerShell como Administrador (`New-SelfSignedCertificate` + `Set-AuthenticodeSignature`). Para distribución pública en cualquier PC del mundo se requiere un certificado de firma de código comercial (OV/EV o Azure Trusted Signing) aplicado con `signtool.exe`.
+
+---
+
 ### Actualización Rápida desde GitHub
 
 Si has subido cambios nuevos a GitHub desde Android Studio (`git push`), puedes actualizar la Raspberry Pi en un solo comando:
@@ -168,14 +219,20 @@ Si has subido cambios nuevos a GitHub desde Android Studio (`git push`), puedes 
 
 ---
 
-### 🔧 Solución de Problemas Frecuentes (DHT11)
+### 🔧 Solución de Problemas Frecuentes
 
+#### Sensor DHT11 en Raspberry Pi
 - **`[Errno 16] Device or resource busy` en GPIO 4:** Ocurre si el kernel tiene cargado el módulo **1-Wire (`w1_gpio`)**, que reserva en exclusiva el GPIO 4. En este proyecto se solucionó moviendo el sensor a **`GPIO 18`**.
 - **Lecturas `OK: None C | None %` con `adafruit_dht`:** Si se inicializa con `use_pulseio=False`, algunas versiones de la librería/placa se quedan devolviendo `None` tras el primer fallo. Asegúrate de mantener la línea sin ese parámetro:
   ```python
   dht_device = adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"))
   ```
 - **`DHT sensor not found, check wiring`:** Comprueba que estás probando con el Python del entorno virtual (`~/rpi_domotica/venv/bin/python`), que el servicio `rpi-iot.service` esté detenido durante la prueba manual y que el cable `DATA` esté firmemente conectado a **`GPIO 18`**.
+
+#### Empaquetado Desktop en Windows
+- **`'jpackage.exe' is missing` (`C:\Program Files\Android\Android Studio\jbr`):** El JBR integrado de Android Studio no incluye `jpackage.exe`. El proyecto lo soluciona fijando `javaHome` a un JDK 17 completo (Eclipse Adoptium) y `jvmToolchain(17)` en `desktopApp/build.gradle.kts`.
+- **Error en PowerShell `\gradlew.bat`:** En PowerShell es obligatorio anteponer punto y barra: **`.\gradlew.bat :desktopApp:packageExe`**.
+- **El archivo `.msi` muestra icono genérico:** Es normal en Windows; `iconFile` se aplica al ejecutable instalado (`OnceIoT.exe`), al acceso directo del escritorio (`shortcut = true`) y al menú Inicio. Para que el propio instalador también lleve tu icono, utiliza el instalador `.exe` generado con Inno Setup.
 
 ---
 

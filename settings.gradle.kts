@@ -24,4 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Once_IoT"
 include(":app")
+include(":desktopApp")
  
