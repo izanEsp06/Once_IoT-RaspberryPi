@@ -29,30 +29,31 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 ```text
 ┌──────────────────────────────┐         HTTP / JSON (Puerto 8000)         ┌─────────────────────────────┐
 │  Clientes Android & Windows  │ ◄───────────────────────────────────────► │     Nodo Raspberry Pi       │
-│  (Kotlin + Jetpack Compose / │     GET /estado-completo (cada 800 ms)    │     (FastAPI + Uvicorn)     │
-│    Compose for Desktop)      │     POST /led/{nombre}/{estado}           │                             │
-│                              │     POST /alarma/{accion}                 │  • Control GPIO (4 LEDs)    │
-│  • Interfaz Material 3       │     POST /reproducir                      │  • Alarma PIR (GPIO 25)     │
-│  • Voz (Android / Windows)   │     POST /parar-musica                    │  • DHT11 (GPIO 18 + caché)  │
-│  • Tema Claro/Oscuro Auto    │                                           │  • HC-SR04 (GPIO 5 / 6)     │
-└──────────────────────────────┘                                           │  • Audio mpv / PipeWire     │
-                                                                           │  • Persistencia SQLite3     │
+│  (Kotlin + Jetpack Compose / │     POST /registro · POST /login          │     (FastAPI + Uvicorn)     │
+│    Compose for Desktop)      │     GET /estado-completo (cada 800 ms)    │                             │
+│                              │     POST /led/{nombre}/{estado}           │  • Control GPIO (4 LEDs)    │
+│  • Login / Registro Oblig.   │     POST /alarma/{accion}                 │  • Alarma PIR (GPIO 25)     │
+│  • Interfaz Material 3       │     POST /reproducir                      │  • DHT11 (GPIO 18 + caché)  │
+│  • Voz (Android / Windows)   │     POST /parar-musica                    │  • HC-SR04 (GPIO 5 / 6)     │
+│  • Tema Claro/Oscuro Auto    │                                           │  • Audio mpv / PipeWire     │
+└──────────────────────────────┘                                           │  • SQLite3 (logs + usuarios)│
                                                                            └─────────────────────────────┘
 ```
 
-1. **Capa de Presentación (Cliente Android):** Desarrollada en Kotlin con Jetpack Compose. Gestiona la conexión dinámica por dirección IP, captura comandos de voz para **LEDs** y **música** mediante el micrófono del smartphone y realiza sondeo periódico (*polling* cada **800 ms** mediante corrutinas) para actualizar en tiempo real la telemetría, la alarma PIR y el estado de los actuadores.
-2. **Capa de Presentación (Cliente de Escritorio Windows):** Desarrollada en Kotlin con **Compose for Desktop** (`desktopApp`). Ofrece un panel panorámico horizontal con barra lateral de navegación, estado de conexión persistente (`java.util.prefs.Preferences`), icono personalizado (`icono.png` / `icono.ico`), síntesis y reconocimiento de voz nativos de Windows mediante `System.Speech` (PowerShell), y empaquetado profesional con **Inno Setup**.
-3. **Capa de Control y Servicio (Servidor Raspberry Pi):** Implementada en Python mediante `FastAPI` y ejecutada sobre `Uvicorn` como servicio del sistema (`systemd`). Traduce las peticiones REST en señales eléctricas sobre los pines **GPIO**, monitoriza el **sensor PIR de movimiento**, consulta el sensor ambiental **DHT11** (con **caché de lectura de 2.5 s** para evitar saturación) y el ultrasónico **HC-SR04**, audita los recursos del hardware e interfaces conectadas, gestiona la reproducción de audio de YouTube y la sirena de alarma mediante **`mpv`** sobre **PipeWire (HDMI / Bluetooth)** y persiste los eventos en una base de datos relacional **SQLite**.
+1. **Capa de Presentación (Cliente Android):** Desarrollada en Kotlin con Jetpack Compose. Incorpora una **pantalla obligatoria de inicio de sesión y registro** con sesión persistente en `SharedPreferences`, gestión dinámica de dirección IP, captura de comandos de voz para **LEDs**, **alarma**, **sensores** y **música** mediante el micrófono del smartphone y sondeo periódico (*polling* cada **800 ms** mediante corrutinas) para actualizar en tiempo real la telemetría, la alarma PIR y el estado de los actuadores.
+2. **Capa de Presentación (Cliente de Escritorio Windows):** Desarrollada en Kotlin con **Compose for Desktop** (`desktopApp`). Incorpora la misma **autenticación obligatoria** con sesión persistente en `java.util.prefs.Preferences`, un panel panorámico horizontal con barra lateral de navegación, botón de cierre de sesión, icono personalizado (`icono.png` / `icono.ico`), síntesis y reconocimiento de voz nativos de Windows mediante `System.Speech` (PowerShell), y empaquetado profesional con **Inno Setup**.
+3. **Capa de Control y Servicio (Servidor Raspberry Pi):** Implementada en Python mediante `FastAPI` y ejecutada sobre `Uvicorn` como servicio del sistema (`systemd`). Gestiona la **autenticación local de usuarios** (tabla `usuarios` en SQLite con contraseñas cifradas mediante **SHA-256 + salt**), traduce las peticiones REST en señales eléctricas sobre los pines **GPIO**, monitoriza el **sensor PIR de movimiento**, consulta el sensor ambiental **DHT11** (con **caché de lectura de 2.5 s** para evitar saturación) y el ultrasónico **HC-SR04**, audita los recursos del hardware e interfaces conectadas, gestiona la reproducción de audio de YouTube y la sirena de alarma mediante **`mpv`** sobre **PipeWire (HDMI / Bluetooth)** y persiste los eventos en la base de datos relacional **SQLite**.
 
 ---
 
 ## ✨ Funcionalidades del Sistema
 
 ### 📱 Aplicación Móvil (Frontend Android)
+- **Autenticación Obligatoria (Login y Registro Local):** Pantalla de acceso `AuthScreen` previa al panel principal. El usuario introduce la **IP de su Raspberry Pi**, su usuario y su contraseña para iniciar sesión o registrarse directamente en la base de datos SQLite de la propia placa (sin depender de servidores externos). La sesión se conserva en `SharedPreferences` y puede cerrarse desde el botón **Salir** de la cabecera.
 - **Gestión de Conexión Dinámica:** Campo de configuración de IP local con persistencia en `SharedPreferences` y retroalimentación visual de estado en tiempo real (*Conectando...*, *Conectado* o *Sin conexión*), evitando bloqueos en la interfaz.
 - **Control Individual y por Voz de Actuadores LED:** Interruptores independientes y sincronizados para el encendido y apagado de 4 diodos LED físicos (**Verde, Amarillo, Rojo y Blanco**), acompañados de indicadores luminosos de estado y un **botón de micrófono** para controlarlos por voz (por ejemplo: *"Enciende verde"*, *"Apaga rojo"* o *"Apaga todo"*).
 - **Sistema de Alarma PIR en Tiempo Real:** Tarjeta dedicada para **armar, desarmar y silenciar** la alarma de movimiento. Muestra el estado dinámico (*Desarmada*, *Armada · Vigilando movimiento* o *⚠ ¡INTRUSO DETECTADO! Alarma sonando*) e incluye el botón **Silenciar Alarma** cuando se dispara la alerta.
-- **Control Multimedia por Voz (Hands-Free):** Integración con el motor nativo de reconocimiento de voz de Android (`RecognizerIntent`) en español (`es-ES`) y gestión dinámica de permisos (`RECORD_AUDIO`) para solicitar canciones (*"Ponme la canción..."*) o detener la reproducción activa.
+- **Control Multimedia por Voz (Hands-Free):** Integración con el motor nativo de reconocimiento de voz de Android (`RecognizerIntent`) en español (`es-ES`) y gestión dinámica de permisos (`RECORD_AUDIO`) para solicitar canciones (*"Ponme la canción..."*) o detener la reproducción activa, además de respuesta hablada (`TextToSpeech`) para consultas de sensores.
 - **Monitorización Ambiental y de Proximidad:** Visualización inmediata y estable de **Temperatura (`°C`)**, **Humedad relativa (`%`)** mediante sensor **DHT11** (respaldado por caché en el backend para evitar parpadeos a `--`) y **Distancia (`cm`)** mediante sensor **HC-SR04**.
 - **Inventario de Dispositivos y Telemetría de Sistema:**
     - Descubrimiento automático y listado en tiempo real de sensores ambientales, **sensor de movimiento PIR**, actuadores GPIO, periféricos conectados por **USB** (`lsusb`), dispositivos **Bluetooth** emparejados (`bluetoothctl`) y disponibilidad de salida de audio **HDMI** (`aplay`).
@@ -61,18 +62,20 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 - **Identidad Visual Corporativa Adaptativa:** Diseño bajo Material Design 3 basado en la paleta oficial de *Talento Digital · Fundación ONCE* (`#D90416`, `#4A4A4A`, `#FFD600`, `#00A651`, `#0088CE`), con logotipo vectorial dibujado mediante `Canvas` y adaptación automática al modo claro u oscuro del sistema operativo (`isSystemInDarkTheme()`).
 
 ### 🖥️ Aplicación de Escritorio (Frontend Windows · `desktopApp`)
+- **Autenticación Obligatoria (`DesktopAuthScreen`):** Pantalla de inicio de sesión y registro integrada con la Raspberry Pi local. Guarda la sesión activa en `java.util.prefs.Preferences` (junto con la IP) e incluye el botón **Cerrar sesión (`@usuario`)** en el pie de la barra lateral.
 - **Interfaz Panorámica con Barra Lateral:** Navegación estructurada por pestañas (**Inicio**, **Control**, **Sistema** e **Historial**) con indicador de estado de la Raspberry Pi en el pie lateral y alerta visual cuando salta la alarma PIR.
 - **Control por Voz y Síntesis Nativa en Windows:** Reconocimiento de voz en español (`es-ES`) y respuestas habladas mediante `System.Speech` invocado desde PowerShell, además de entrada manual de comandos/canciones por texto.
 - **Identidad Visual e Icono Propio:** Icono personalizado de ventana y barra de tareas (`icono.png` cargado mediante `BitmapPainter`), e icono nativo de Windows (`icono.ico`) integrado en el ejecutable, accesos directos y desinstalador.
 - **Instalador Personalizado (Inno Setup):** Asistente en español (`OnceIoT-Setup-1.0.0.exe`) con pantalla de bienvenida personalizada (`DisableWelcomePage=no`), resumen de funcionalidades de **Once IoT**, color corporativo (`WizardImageBackColor=$1604D9` en formato BGR), banner lateral (`banner_lateral.bmp`), logo superior (`logo_pequeno.bmp`), metadatos oficiales (`UPV-IoT`), creación de acceso directo en el escritorio y apertura automática al finalizar.
 
 ### 🍓 Nodo Embebido y Backend (Raspberry Pi)
-- **API REST Asíncrona:** Endpoints estructurados con validación de datos mediante `Pydantic`.
+- **Autenticación Local Segura en SQLite:** Tabla `usuarios` integrada en `historial.db`. Las contraseñas nunca se almacenan en texto plano; se protegen con **hash SHA-256 + `salt` aleatorio** (`secrets.token_hex(16)`). Cualquier usuario con su propia Raspberry Pi en red local dispone de su propia base de datos de cuentas independiente, compartida automáticamente entre Android y Windows Desktop.
+- **API REST Asíncrona:** Endpoints estructurados con validación de datos mediante `Pydantic` y códigos HTTP estándar (`400`, `401`, `409`).
 - **Lectura Estable del DHT11 con Caché (2.5 s):** Dado que la app consulta `/estado-completo` cada **800 ms** y el DHT11 físico solo admite una lectura cada ~2 segundos, `main.py` incorpora una caché temporal (`ultima_temp`, `ultima_hum`, `ultima_lectura_dht`) que mantiene siempre el último valor válido y evita saturar el sensor o devolver `null`. Además, se inicializa con `adafruit_dht.DHT11(getattr(board, f"D{GPIO_DHT11}"))` **sin `use_pulseio=False`** para evitar lecturas vacías (`None`).
 - **Alarma Sonora con `mpv`:** Al detectar movimiento estando armada, el sensor **PIR (`MotionSensor`)** dispara una onda senoidal continua (`mpv --no-video av://lavfi:sine=frequency=1000`) totalmente compatible con **PipeWire / HDMI / Bluetooth**, evitando los errores de dispositivo ALSA (`-524`). Al desarmar o silenciar, el proceso se detiene al instante mediante `.kill()`.
 - **Abstracción de Hardware GPIO:** Control de salidas digitales y lectura de sensores compatible con Raspberry Pi 3/4/5 mediante `gpiozero` y el backend `lgpio`, con configuración centralizada de pines BCM en `main.py`.
 - **Motor Multimedia PipeWire (HDMI y Bluetooth):** Búsqueda automatizada de pistas de audio en YouTube (`yt-dlp`) y reproducción directa sin vídeo (`mpv --no-video`) integrada con la sesión gráfica de PipeWire (`XDG_RUNTIME_DIR`).
-- **Persistencia Ligera:** Registro transaccional de acciones en base de datos **SQLite** (`historial.db`) sin requerir motores externos.
+- **Persistencia Ligera:** Registro transaccional de acciones y usuarios en base de datos **SQLite** (`historial.db`) sin requerir motores externos.
 - **Alta Disponibilidad:** Despliegue automatizado mediante `instalar.sh` como demonio de sistema (`systemd`) con reinicio automático ante fallos y arranque desatendido al encender la placa.
 
 ---
@@ -81,9 +84,9 @@ Sistema completo de Internet de las Cosas (IoT) estructurado bajo una arquitectu
 
 | Capa | Tecnologías y Librerías |
 | :--- | :--- |
-| **Aplicación Móvil (Android)** | Kotlin, Jetpack Compose, Material Design 3, Retrofit 2, Gson Converter, Kotlin Coroutines, Android Speech API |
-| **Aplicación de Escritorio (Windows)** | Kotlin, Compose for Desktop (`1.7.3`), Material 3, Retrofit 2, Gson, Coroutines Swing, JDK 17 (Eclipse Adoptium + `jpackage`), `System.Speech`, Inno Setup |
-| **Backend y API (Raspberry Pi)** | Python 3, FastAPI, Uvicorn, Pydantic, SQLite3, `psutil`, `systemd` |
+| **Aplicación Móvil (Android)** | Kotlin, Jetpack Compose, Material Design 3, Retrofit 2, Gson Converter, Kotlin Coroutines, Android Speech API, `SharedPreferences` |
+| **Aplicación de Escritorio (Windows)** | Kotlin, Compose for Desktop (`1.7.3`), Material 3, Retrofit 2, Gson, Coroutines Swing, JDK 17 (Eclipse Adoptium + `jpackage`), `System.Speech`, `java.util.prefs.Preferences`, Inno Setup |
+| **Backend y API (Raspberry Pi)** | Python 3, FastAPI, Uvicorn, Pydantic, SQLite3 (`logs_leds` + `usuarios`), `hashlib` / `secrets` (SHA-256 + salt), `psutil`, `systemd` |
 | **Hardware y Multimedia** | `gpiozero` (`LED`, `DistanceSensor`, `MotionSensor`), `lgpio`, `adafruit-blinka`, `adafruit-circuitpython-dht` (DHT11), `mpv`, `alsa-utils`, `yt-dlp`, `PipeWire` |
 
 ---
@@ -115,14 +118,14 @@ Once_IoT/
 │   └── src/main/
 │       ├── AndroidManifest.xml                  # Permisos INTERNET, RECORD_AUDIO y tráfico HTTP local
 │       └── java/com/example/once_iot/
-│           ├── MainActivity.kt                  # UI Jetpack Compose, Alarma PIR, voz, temas y logo
-│           └── RpiNetwork.kt                    # Modelos de datos (DTOs), cliente Retrofit y endpoints
+│           ├── MainActivity.kt                  # AuthScreen, UI Jetpack Compose, Alarma PIR, voz, temas y logo
+│           └── RpiNetwork.kt                    # Modelos de datos (DTOs Auth + Estado), cliente Retrofit y endpoints
 ├── desktopApp/
 │   ├── build.gradle.kts                         # Compose Desktop, JDK 17 (javaHome) y metadatos UPV-IoT
 │   └── src/main/
 │       ├── kotlin/com/example/once_iot/
-│       │   ├── Main.kt                          # Dashboard horizontal, sidebar, voz Windows e icono
-│       │   └── RpiNetwork.kt                    # Cliente Retrofit y DTOs compartidos
+│       │   ├── Main.kt                          # DesktopAuthScreen, Dashboard horizontal, sidebar, voz Windows e icono
+│       │   └── RpiNetwork.kt                    # Cliente Retrofit y DTOs compartidos (Auth + Estado)
 │       └── resources/
 │           ├── icono.png                        # Icono de ventana y barra de tareas (Compose)
 │           └── icono.ico                        # Icono nativo Windows para .exe, accesos directos e instalador
@@ -133,7 +136,7 @@ Once_IoT/
 │   └── output/                                  # Ignorado en Git (.gitignore)
 │       └── OnceIoT-Setup-1.0.0.exe              # Instalador final generado por Inno Setup
 ├── backend_raspberry/
-│   ├── main.py                                  # Servidor FastAPI, GPIO (LEDs/DHT11/HC-SR04/PIR), caché DHT11 y mpv
+│   ├── main.py                                  # Servidor FastAPI, Auth SQLite (SHA-256 + salt), GPIO, caché DHT11 y mpv
 │   ├── requirements.txt                         # Dependencias Python (incluye adafruit-blinka y adafruit-circuitpython-dht)
 │   └── instalar.sh                              # Script de instalación automática (alsa-utils y systemd)
 ├── .gitignore                                   # Excluye desktopApp/build/ e installer/output/
@@ -174,7 +177,7 @@ Once_IoT/
 1. Abre el proyecto **(Once IoT)** en **Android Studio** y espera a que Gradle sincronice todas las dependencias (`Retrofit` y `Gson`).
 2. Asegura que `AndroidManifest.xml` declara los permisos de red y micrófono, así como `android:usesCleartextTraffic="true"` dentro de `<application>` para permitir peticiones HTTP en red local.
 3. Ejecuta la aplicación en un emulador o dispositivo físico con **Run (`Shift + F10`)**, o genera el paquete de instalación desde **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-4. Conecta el smartphone a la **misma red Wi-Fi** que la Raspberry Pi, introduce la IP obtenida con `hostname -I` y pulsa **Conectar**.
+4. Conecta el smartphone a la **misma red Wi-Fi** que la Raspberry Pi, introduce la IP obtenida con `hostname -I`, **regístrate** (o inicia sesión si ya creaste tu cuenta) y accede al panel.
 
 ---
 
@@ -249,10 +252,12 @@ El servidor expone una documentación interactiva autogenerada en `http://<IP_RA
 
 | Método | Endpoint | Parámetros / Cuerpo | Respuesta / Función |
 | :--- | :--- | :--- | :--- |
+| `POST` | `/registro` | `{"usuario": "...", "password": "..."}` | Registra un nuevo usuario en SQLite (`usuarios`) con hash **SHA-256 + salt**. Mínimo 3 caracteres de usuario y 4 de contraseña. Devuelve `{"ok": true, "mensaje": "...", "usuario": "..."}` o `409` si ya existe. |
+| `POST` | `/login` | `{"usuario": "...", "password": "..."}` | Valida las credenciales contra SQLite. Devuelve `{"ok": true, "mensaje": "...", "usuario": "..."}` o `401` si son incorrectas. |
 | `GET` | `/estado-completo` | — | JSON con el estado booleano de los 4 LEDs, lecturas de sensores (DHT11 con caché de 2.5 s y HC-SR04), estado de la alarma (`alarma_armada`, `alarma_sonando`), telemetría (CPU/RAM/Disco), inventario de dispositivos e historial de eventos. |
 | `POST` | `/led/{nombre}/{estado}` | `nombre`: `verde`, `amarillo`, `rojo`, `blanco`<br>`estado`: `on`, `off` | Activa o desactiva el pin GPIO correspondiente y registra la operación en SQLite. |
 | `POST` | `/alarma/{accion}` | `accion`: `armar`, `desarmar`, `silenciar` | Controla el estado de la alarma PIR y detiene al instante el proceso `mpv` si está sonando. Devuelve `{"alarma_armada": bool, "alarma_sonando": bool}`. |
-| `POST` | `/reproducir` | `{"cancion": "nombre"}` | Busca el audio en YouTube (`yt-dlp`) y lo reproduce sin vídeo mediante `mpv` sobre PipeWire (HDMI / Bluetooth). |
+| `POST` | `/reproducir` | `{"consulta": "nombre"}` | Busca el audio en YouTube (`yt-dlp`) y lo reproduce sin vídeo mediante `mpv` sobre PipeWire (HDMI / Bluetooth). |
 | `POST` | `/parar-musica` | — | Detiene inmediatamente cualquier reproducción de música activa. |
 
 ---

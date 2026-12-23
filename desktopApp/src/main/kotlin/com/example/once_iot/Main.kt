@@ -30,6 +30,7 @@ import androidx.compose.ui.res.useResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,19 +47,16 @@ import java.util.Locale
 import java.util.prefs.Preferences
 import kotlin.time.Duration.Companion.milliseconds
 
-// Paleta oficial Talento Digital · Fundación ONCE
 val OnceRed = Color(0xFFD90416)
 val TalentoAnthracite = Color(0xFF4A4A4A)
 val TalentoYellow = Color(0xFFFFD600)
 val TalentoGreen = Color(0xFF00A651)
 val TalentoBlue = Color(0xFF0088CE)
 
-// Superficies Modo Claro
 val CardLightBg = Color(0xFFF7F8FA)
 val SidebarLightBg = Color(0xFFF0F2F6)
 val CardBorderLight = Color(0xFFE2E5EC)
 
-// Superficies Modo Oscuro
 val DarkBg = Color(0xFF121316)
 val SidebarDarkBg = Color(0xFF181A1F)
 val CardDarkBg = Color(0xFF1E2026)
@@ -106,7 +104,6 @@ enum class AppTab(val titulo: String) {
     HISTORIAL("Historial")
 }
 
-// Síntesis de voz nativa de Windows mediante System.Speech
 suspend fun hablarEnWindows(mensaje: String) = withContext(Dispatchers.IO) {
     try {
         val textoSeguro = mensaje.replace("'", "''")
@@ -119,7 +116,6 @@ suspend fun hablarEnWindows(mensaje: String) = withContext(Dispatchers.IO) {
     } catch (_: Exception) { }
 }
 
-// Reconocimiento de voz nativo de Windows mediante System.Speech
 suspend fun escucharEnWindows(): String? = withContext(Dispatchers.IO) {
     try {
         val script = """
@@ -156,20 +152,215 @@ fun main() = application {
     ) {
         val esModoOscuro = isSystemInDarkTheme()
         val esquemaColores = if (esModoOscuro) TalentoDarkColorScheme else TalentoLightColorScheme
+        val prefs = remember { Preferences.userRoot().node("once_iot_desktop") }
+
+        var usuarioLogueado by remember { mutableStateOf(prefs.get("usuario_sesion", null)) }
+        var ipGuardada by remember { mutableStateOf(prefs.get("rpi_ip", "")) }
 
         MaterialTheme(colorScheme = esquemaColores) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background
             ) {
-                DesktopDashboardScreen(esModoOscuro = esModoOscuro)
+                if (usuarioLogueado == null) {
+                    DesktopAuthScreen(
+                        esModoOscuro = esModoOscuro,
+                        ipInicial = ipGuardada,
+                        onAuthSuccess = { ipUsada, user ->
+                            prefs.put("rpi_ip", ipUsada)
+                            prefs.put("usuario_sesion", user)
+                            ipGuardada = ipUsada
+                            usuarioLogueado = user
+                        }
+                    )
+                } else {
+                    DesktopDashboardScreen(
+                        esModoOscuro = esModoOscuro,
+                        usuarioActual = usuarioLogueado!!,
+                        onLogout = {
+                            prefs.remove("usuario_sesion")
+                            usuarioLogueado = null
+                        }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun DesktopDashboardScreen(esModoOscuro: Boolean) {
+fun DesktopAuthScreen(
+    esModoOscuro: Boolean,
+    ipInicial: String,
+    onAuthSuccess: (String, String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val textoPrincipal = MaterialTheme.colorScheme.onBackground
+    val textoSecundario = MaterialTheme.colorScheme.onSurfaceVariant
+
+    var modoRegistro by remember { mutableStateOf(false) }
+    var ip by remember { mutableStateOf(ipInicial) }
+    var usuario by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var cargando by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(modifier = Modifier.fillMaxWidth().height(5.dp)) {
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoYellow))
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoGreen))
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoBlue))
+            Box(Modifier.weight(1f).fillMaxHeight().background(OnceRed))
+        }
+
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Card(
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TrebolLogoBadge(arcColor = if (esModoOscuro) Color(0xFFB0B5C0) else TalentoAnthracite)
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = textoPrincipal, fontWeight = FontWeight.Bold)) {
+                                append("talento ")
+                            }
+                            withStyle(SpanStyle(color = OnceRed, fontWeight = FontWeight.Bold)) {
+                                append("digital")
+                            }
+                        },
+                        fontSize = 24.sp
+                    )
+                    Text(
+                        text = if (modoRegistro) "Crear cuenta · Once IoT Desktop" else "Iniciar sesión · Once IoT Desktop",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textoSecundario
+                    )
+
+                    OutlinedTextField(
+                        value = ip,
+                        onValueChange = { ip = it; errorMsg = null },
+                        label = { Text("IP Raspberry Pi") },
+                        placeholder = { Text("Ej: 192.168.1.50") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = OnceRed,
+                            focusedLabelColor = OnceRed,
+                            cursorColor = OnceRed
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = usuario,
+                        onValueChange = { usuario = it; errorMsg = null },
+                        label = { Text("Usuario") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = OnceRed,
+                            focusedLabelColor = OnceRed,
+                            cursorColor = OnceRed
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; errorMsg = null },
+                        label = { Text("Contraseña") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = OnceRed,
+                            focusedLabelColor = OnceRed,
+                            cursorColor = OnceRed
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (errorMsg != null) {
+                        Text(errorMsg!!, color = OnceRed, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+
+                    Button(
+                        enabled = !cargando,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        onClick = {
+                            val ipLimpia = ip.trim()
+                            val userLimpio = usuario.trim()
+                            val passLimpia = password.trim()
+                            if (ipLimpia.isEmpty() || userLimpio.isEmpty() || passLimpia.isEmpty()) {
+                                errorMsg = "Rellena IP, usuario y contraseña."
+                                return@Button
+                            }
+                            cargando = true
+                            errorMsg = null
+                            scope.launch {
+                                try {
+                                    val api = RetrofitClient.getApi(ipLimpia)
+                                    val req = AuthRequest(userLimpio, passLimpia)
+                                    val resp = if (modoRegistro) api.registrar(req) else api.login(req)
+                                    if (resp.isSuccessful && resp.body()?.ok == true) {
+                                        onAuthSuccess(ipLimpia, resp.body()?.usuario ?: userLimpio)
+                                    } else {
+                                        errorMsg = when (resp.code()) {
+                                            400 -> "Mín. 3 caracteres de usuario y 4 de contraseña."
+                                            401 -> "Usuario o contraseña incorrectos."
+                                            409 -> "Ese usuario ya existe."
+                                            else -> "Error (${resp.code()}) al autenticar."
+                                        }
+                                    }
+                                } catch (_: Exception) {
+                                    errorMsg = "Sin conexión con $ipLimpia:8000"
+                                } finally {
+                                    cargando = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = when {
+                                cargando -> "Conectando..."
+                                modoRegistro -> "Registrarse"
+                                else -> "Entrar"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    TextButton(onClick = { modoRegistro = !modoRegistro; errorMsg = null }) {
+                        Text(
+                            text = if (modoRegistro) "¿Ya tienes cuenta? Inicia sesión"
+                            else "¿No tienes cuenta? Regístrate aquí",
+                            color = TalentoBlue,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DesktopDashboardScreen(
+    esModoOscuro: Boolean,
+    usuarioActual: String,
+    onLogout: () -> Unit
+) {
     val prefs = remember { Preferences.userRoot().node("once_iot_desktop") }
     val scope = rememberCoroutineScope()
 
@@ -182,7 +373,7 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
     var tabActual by remember { mutableStateOf(AppTab.INICIO) }
 
     var ipInput by remember { mutableStateOf(prefs.get("rpi_ip", "")) }
-    var ipActiva by remember { mutableStateOf("") }
+    var ipActiva by remember { mutableStateOf(prefs.get("rpi_ip", "")) }
     var intentoTrigger by remember { mutableIntStateOf(0) }
 
     var estado by remember { mutableStateOf<EstadoResponse?>(null) }
@@ -206,7 +397,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
             return
         }
 
-        // 1. Sensores
         val pideTemp = texto.contains("temperatura") || texto.contains("grados") || texto.contains("calor") || texto.contains("frio")
         val pideHum = texto.contains("humedad")
         val pideDist = texto.contains("distancia")
@@ -237,7 +427,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
             return
         }
 
-        // 2. Alarma
         when {
             texto.contains("silencia") && texto.contains("alarma") -> {
                 scope.launch {
@@ -274,7 +463,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
             }
         }
 
-        // 3. LEDs
         val accionLed = when {
             listOf("enciende", "encender", "prende", "activa", "on").any { texto.contains(it) } -> "on"
             listOf("apaga", "apagar", "desactiva", "off").any { texto.contains(it) } -> "off"
@@ -309,7 +497,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
             return
         }
 
-        // 4. Parar música
         if (texto.contains("para la musica") || texto.contains("deten la musica") || texto.contains("quita la musica") || texto == "para" || texto == "stop") {
             respuestaComando = "Música detenida"
             scope.launch {
@@ -321,7 +508,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
             return
         }
 
-        // 5. Reproducir música
         respuestaComando = "Reproduciendo: $textoOriginal"
         scope.launch {
             try {
@@ -333,7 +519,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
         }
     }
 
-    // Sondeo continuo cada 800 ms
     LaunchedEffect(ipActiva, intentoTrigger) {
         if (ipActiva.isBlank()) {
             conectando = false
@@ -369,7 +554,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
     val alarmaSonando = estado?.alarma_sonando == true
 
     Column(modifier = Modifier.fillMaxSize().background(fondoApp)) {
-        // Barra superior multicolor Talento Digital
         Row(modifier = Modifier.fillMaxWidth().height(5.dp)) {
             Box(Modifier.weight(1f).fillMaxHeight().background(TalentoYellow))
             Box(Modifier.weight(1f).fillMaxHeight().background(TalentoGreen))
@@ -377,9 +561,7 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
             Box(Modifier.weight(1f).fillMaxHeight().background(OnceRed))
         }
 
-        // Layout horizontal de escritorio: Sidebar izquierda + Contenido principal a la derecha
         Row(modifier = Modifier.fillMaxSize()) {
-            // === BARRA LATERAL ESTILO STEAM / ESCRITORIO ===
             Column(
                 modifier = Modifier
                     .width(245.dp)
@@ -406,11 +588,7 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                                 },
                                 fontSize = 18.sp
                             )
-                            Text(
-                                text = "Once IoT Desktop",
-                                fontSize = 12.sp,
-                                color = textoSecundario
-                            )
+                            Text("Once IoT Desktop", fontSize = 12.sp, color = textoSecundario)
                         }
                     }
 
@@ -418,7 +596,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                     HorizontalDivider(color = bordeTarjeta)
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Menú de navegación lateral
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         AppTab.entries.forEach { tab ->
                             val seleccionado = tab == tabActual
@@ -462,64 +639,59 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                     }
                 }
 
-                // Pie de la barra lateral: Estado rápido de conexión
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, bordeTarjeta),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Estado Raspberry Pi", fontSize = 11.sp, color = textoSecundario)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val (labelEstado, colorEstado) = when {
-                            conectado -> "● Conectado" to TalentoGreen
-                            conectando -> "● Conectando..." to TalentoBlue
-                            errorConexion != null -> "● Sin conexión" to OnceRed
-                            else -> "● Desconectado" to textoSecundario
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, bordeTarjeta),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text("Estado Raspberry Pi", fontSize = 11.sp, color = textoSecundario)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val (labelEstado, colorEstado) = when {
+                                conectado -> "● Conectado" to TalentoGreen
+                                conectando -> "● Conectando..." to TalentoBlue
+                                errorConexion != null -> "● Sin conexión" to OnceRed
+                                else -> "● Desconectado" to textoSecundario
+                            }
+                            Text(labelEstado, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colorEstado)
+                            if (ipActiva.isNotBlank()) {
+                                Text("$ipActiva:8000", fontSize = 11.sp, color = textoSecundario)
+                            }
                         }
-                        Text(labelEstado, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colorEstado)
-                        if (ipActiva.isNotBlank()) {
-                            Text("$ipActiva:8000", fontSize = 11.sp, color = textoSecundario)
-                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onLogout,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, OnceRed.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Cerrar sesión (@$usuarioActual)", color = OnceRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            // Línea divisoria vertical
             Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(bordeTarjeta))
 
-            // === ÁREA PRINCIPAL PANORÁMICA ===
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .padding(horizontal = 28.dp, vertical = 20.dp)
             ) {
-                // Cabecera de la sección activa
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = tabActual.titulo,
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textoPrincipal
-                        )
-                        Text(
-                            text = "Fundación ONCE · Panel de Control Raspberry Pi",
-                            fontSize = 13.sp,
-                            color = textoSecundario
-                        )
+                        Text(tabActual.titulo, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = textoPrincipal)
+                        Text("Fundación ONCE · Panel de Control Raspberry Pi", fontSize = 13.sp, color = textoSecundario)
                     }
                     if (alarmaSonando) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = OnceRed
-                        ) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = OnceRed) {
                             Text(
                                 text = "⚠ ALARMA PIR ACTIVA",
                                 color = Color.White,
@@ -547,7 +719,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp)
                                 ) {
-                                    // Columna izquierda: Conexión + Sensores
                                     Column(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -615,7 +786,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                                         }
                                     }
 
-                                    // Columna derecha: Control por voz y música
                                     Column(modifier = Modifier.weight(1f)) {
                                         BrandCard {
                                             Text("Control por Voz y Música", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = textoPrincipal)
@@ -728,7 +898,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp)
                                 ) {
-                                    // Columna izquierda: 4 LEDs
                                     Column(modifier = Modifier.weight(1f)) {
                                         BrandCard {
                                             Text("Control de LED", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)
@@ -784,7 +953,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                                         }
                                     }
 
-                                    // Columna derecha: Alarma PIR
                                     Column(modifier = Modifier.weight(1f)) {
                                         val armada = estado?.alarma_armada == true
                                         val sonando = estado?.alarma_sonando == true
@@ -862,7 +1030,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp)
                                 ) {
-                                    // Columna izquierda: Recursos del sistema
                                     Column(modifier = Modifier.weight(1f)) {
                                         BrandCard {
                                             Text("Sistema Raspberry Pi", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)
@@ -882,7 +1049,6 @@ fun DesktopDashboardScreen(esModoOscuro: Boolean) {
                                         }
                                     }
 
-                                    // Columna derecha: Dispositivos
                                     Column(modifier = Modifier.weight(1f)) {
                                         BrandCard {
                                             Text("Dispositivos y Estadísticas", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)

@@ -1,9 +1,11 @@
+import hashlib
 import os
+import secrets
 import sqlite3
 import subprocess
 import time
 from datetime import datetime
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from gpiozero import LED, DistanceSensor, MotionSensor
 import psutil
@@ -78,13 +80,17 @@ try:
 except Exception:
     pir_sensor = None
 
-# --- 2. Estado Multimedia ---
+# --- 2. Estado Multimedia y Modelos ---
 proceso_musica = None
 cancion_actual = None
 RUTA_YTDLP = os.path.expanduser("~/rpi_domotica/venv/bin/yt-dlp")
 
 class CancionRequest(BaseModel):
     consulta: str
+
+class Credenciales(BaseModel):
+    usuario: str
+    password: str
 
 # --- 3. Base de Datos SQLite ---
 def init_db():
@@ -98,10 +104,22 @@ def init_db():
             fecha_hora TEXT
         )
     """)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS usuarios (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            usuario TEXT UNIQUE NOT NULL,
+            salt TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            fecha_registro TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
     conn.commit()
     conn.close()
 
 init_db()
+
+def hash_password(password: str, salt: str) -> str:
+    return hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
 
 def registrar_evento(led_nombre: str, accion: str):
     conn = sqlite3.connect("historial.db")
@@ -196,7 +214,55 @@ def obtener_dispositivos_con_estadisticas(temp, hum, dist_cm):
 
     return dispositivos
 
-# --- 5. Endpoints API ---
+# --- 5. Endpoints de Autenticación ---
+@app.post("/registro")
+def registrar_usuario(creds: Credenciales):
+    usuario = creds.usuario.strip().lower()
+    password = creds.password.strip()
+
+    if len(usuario) < 3 or len(password) < 4:
+        raise HTTPException(
+            status_code=400,
+            detail="El usuario debe tener al menos 3 caracteres y la contraseña 4."
+        )
+
+    salt = secrets.token_hex(16)
+    pwd_hash = hash_password(password, salt)
+
+    try:
+        conn = sqlite3.connect("historial.db")
+        c = conn.cursor()
+        c.execute(
+            "INSERT INTO usuarios (usuario, salt, password_hash) VALUES (?, ?, ?)",
+            (usuario, salt, pwd_hash)
+        )
+        conn.commit()
+        conn.close()
+        return {"ok": True, "mensaje": "Usuario registrado correctamente", "usuario": usuario}
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="Ese nombre de usuario ya existe.")
+
+@app.post("/login")
+def iniciar_sesion(creds: Credenciales):
+    usuario = creds.usuario.strip().lower()
+    password = creds.password.strip()
+
+    conn = sqlite3.connect("historial.db")
+    c = conn.cursor()
+    c.execute("SELECT salt, password_hash FROM usuarios WHERE usuario = ?", (usuario,))
+    row = c.fetchone()
+    conn.close()
+
+    if not row:
+        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos.")
+
+    salt, stored_hash = row
+    if hash_password(password, salt) != stored_hash:
+        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos.")
+
+    return {"ok": True, "mensaje": "Sesión iniciada", "usuario": usuario}
+
+# --- 6. Endpoints API ---
 @app.post("/led/{nombre}/{estado}")
 def controlar_led(nombre: str, estado: str):
     if nombre not in leds:

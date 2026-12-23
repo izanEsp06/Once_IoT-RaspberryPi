@@ -2,12 +2,24 @@
 
 package com.example.once_iot
 
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
+
+data class AuthRequest(
+    val usuario: String,
+    val password: String
+)
+
+data class AuthResponse(
+    val ok: Boolean,
+    val mensaje: String,
+    val usuario: String? = null
+)
 
 data class EstadoResponse(
     val leds: Map<String, Boolean>,
@@ -51,6 +63,12 @@ data class CancionRequest(
 )
 
 interface RpiApi {
+    @POST("registro")
+    suspend fun registrar(@Body request: AuthRequest): Response<AuthResponse>
+
+    @POST("login")
+    suspend fun login(@Body request: AuthRequest): Response<AuthResponse>
+
     @GET("estado-completo")
     suspend fun getEstado(): EstadoResponse
 

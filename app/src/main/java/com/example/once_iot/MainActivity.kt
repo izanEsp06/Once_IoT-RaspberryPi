@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,7 +105,6 @@ private val TalentoDarkColorScheme = darkColorScheme(
     outline = CardBorderDark
 )
 
-// Apartados de la barra inferior
 enum class AppTab(val titulo: String) {
     INICIO("Inicio"),
     CONTROL("Control"),
@@ -119,13 +119,217 @@ class MainActivity : ComponentActivity() {
         setContent {
             val esModoOscuro = isSystemInDarkTheme()
             val esquemaColores = if (esModoOscuro) TalentoDarkColorScheme else TalentoLightColorScheme
+            val context = LocalContext.current
+            val prefs = remember { context.getSharedPreferences("rpi_prefs", Context.MODE_PRIVATE) }
+
+            var usuarioLogueado by remember { mutableStateOf(prefs.getString("usuario_sesion", null)) }
+            var ipGuardada by remember { mutableStateOf(prefs.getString("rpi_ip", "") ?: "") }
 
             MaterialTheme(colorScheme = esquemaColores) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    DashboardScreen(esModoOscuro = esModoOscuro)
+                    if (usuarioLogueado == null) {
+                        AuthScreen(
+                            esModoOscuro = esModoOscuro,
+                            ipInicial = ipGuardada,
+                            onAuthSuccess = { ipUsada, user ->
+                                prefs.edit {
+                                    putString("rpi_ip", ipUsada)
+                                    putString("usuario_sesion", user)
+                                }
+                                ipGuardada = ipUsada
+                                usuarioLogueado = user
+                            }
+                        )
+                    } else {
+                        DashboardScreen(
+                            esModoOscuro = esModoOscuro,
+                            usuarioActual = usuarioLogueado!!,
+                            onLogout = {
+                                prefs.edit { remove("usuario_sesion") }
+                                usuarioLogueado = null
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AuthScreen(
+    esModoOscuro: Boolean,
+    ipInicial: String,
+    onAuthSuccess: (String, String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val textoPrincipal = MaterialTheme.colorScheme.onBackground
+    val textoSecundario = MaterialTheme.colorScheme.onSurfaceVariant
+
+    var modoRegistro by remember { mutableStateOf(false) }
+    var ip by remember { mutableStateOf(ipInicial) }
+    var usuario by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var cargando by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().height(5.dp)) {
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoYellow))
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoGreen))
+            Box(Modifier.weight(1f).fillMaxHeight().background(TalentoBlue))
+            Box(Modifier.weight(1f).fillMaxHeight().background(OnceRed))
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BrandCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TrebolLogoBadge(arcColor = if (esModoOscuro) Color(0xFFB0B5C0) else TalentoAnthracite)
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = textoPrincipal, fontWeight = FontWeight.Bold)) {
+                                append("talento ")
+                            }
+                            withStyle(SpanStyle(color = OnceRed, fontWeight = FontWeight.Bold)) {
+                                append("digital")
+                            }
+                        },
+                        fontSize = 24.sp
+                    )
+                    Text(
+                        text = if (modoRegistro) "Crear cuenta · Once IoT" else "Iniciar sesión · Once IoT",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textoSecundario
+                    )
+
+                    OutlinedTextField(
+                        value = ip,
+                        onValueChange = { ip = it; errorMsg = null },
+                        label = { Text("IP Raspberry Pi") },
+                        placeholder = { Text("Ej: 192.168.1.50") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = OnceRed,
+                            focusedLabelColor = OnceRed,
+                            cursorColor = OnceRed
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = usuario,
+                        onValueChange = { usuario = it; errorMsg = null },
+                        label = { Text("Usuario") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = OnceRed,
+                            focusedLabelColor = OnceRed,
+                            cursorColor = OnceRed
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; errorMsg = null },
+                        label = { Text("Contraseña") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = OnceRed,
+                            focusedLabelColor = OnceRed,
+                            cursorColor = OnceRed
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (errorMsg != null) {
+                        Text(
+                            text = errorMsg!!,
+                            color = OnceRed,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Button(
+                        enabled = !cargando,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = OnceRed),
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        onClick = {
+                            val ipLimpia = ip.trim()
+                            val userLimpio = usuario.trim()
+                            val passLimpia = password.trim()
+                            if (ipLimpia.isEmpty() || userLimpio.isEmpty() || passLimpia.isEmpty()) {
+                                errorMsg = "Rellena IP, usuario y contraseña."
+                                return@Button
+                            }
+                            cargando = true
+                            errorMsg = null
+                            scope.launch {
+                                try {
+                                    val api = RetrofitClient.getApi(ipLimpia)
+                                    val req = AuthRequest(userLimpio, passLimpia)
+                                    val resp = if (modoRegistro) api.registrar(req) else api.login(req)
+                                    if (resp.isSuccessful && resp.body()?.ok == true) {
+                                        onAuthSuccess(ipLimpia, resp.body()?.usuario ?: userLimpio)
+                                    } else {
+                                        errorMsg = when (resp.code()) {
+                                            400 -> "Mín. 3 caracteres de usuario y 4 de contraseña."
+                                            401 -> "Usuario o contraseña incorrectos."
+                                            409 -> "Ese usuario ya existe."
+                                            else -> "Error (${resp.code()}) al autenticar."
+                                        }
+                                    }
+                                } catch (_: Exception) {
+                                    errorMsg = "Sin conexión con $ipLimpia:8000"
+                                } finally {
+                                    cargando = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = when {
+                                cargando -> "Conectando..."
+                                modoRegistro -> "Registrarse"
+                                else -> "Entrar"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    TextButton(onClick = { modoRegistro = !modoRegistro; errorMsg = null }) {
+                        Text(
+                            text = if (modoRegistro) "¿Ya tienes cuenta? Inicia sesión"
+                            else "¿No tienes cuenta? Regístrate aquí",
+                            color = TalentoBlue,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -134,7 +338,11 @@ class MainActivity : ComponentActivity() {
 
 @Suppress("SpellCheckingInspection")
 @Composable
-fun DashboardScreen(esModoOscuro: Boolean) {
+fun DashboardScreen(
+    esModoOscuro: Boolean,
+    usuarioActual: String,
+    onLogout: () -> Unit
+) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("rpi_prefs", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
@@ -147,7 +355,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
     var tabActual by remember { mutableStateOf(AppTab.INICIO) }
 
     var ipInput by remember { mutableStateOf(prefs.getString("rpi_ip", "") ?: "") }
-    var ipActiva by remember { mutableStateOf("") }
+    var ipActiva by remember { mutableStateOf(prefs.getString("rpi_ip", "") ?: "") }
     var intentoTrigger by remember { mutableIntStateOf(0) }
 
     var estado by remember { mutableStateOf<EstadoResponse?>(null) }
@@ -157,7 +365,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
     var ultimoComandoVoz by remember { mutableStateOf<String?>(null) }
     var respuestaVoz by remember { mutableStateOf<String?>(null) }
 
-    // TextToSpeech para responder en voz alta a consultas de temperatura, humedad o distancia
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(context) {
         val engine = TextToSpeech(context) { status ->
@@ -176,18 +383,12 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         tts?.speak(mensaje, TextToSpeech.QUEUE_FLUSH, null, "once_iot_tts")
     }
 
-    // Procesador único de voz: Sensores (temp/hum/dist), LEDs, Alarma y Música
     fun procesarComandoVoz(textoOriginal: String) {
         ultimoComandoVoz = textoOriginal
         val texto = textoOriginal.lowercase(Locale.forLanguageTag("es-ES"))
-            .replace("á", "a")
-            .replace("é", "e")
-            .replace("í", "i")
-            .replace("ó", "o")
-            .replace("ú", "u")
-            .trim()
+            .replace("á", "a").replace("é", "e").replace("í", "i")
+            .replace("ó", "o").replace("ú", "u").trim()
 
-        // 1. Consulta de Temperatura, Humedad o Distancia
         val pideTemp = texto.contains("temperatura") || texto.contains("grados") || texto.contains("calor") || texto.contains("frio")
         val pideHum = texto.contains("humedad")
         val pideDist = texto.contains("distancia")
@@ -195,34 +396,29 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         if (pideTemp && pideHum) {
             val t = estado?.sensor?.temperatura?.let { "$it °C" } ?: "sin lectura"
             val h = estado?.sensor?.humedad?.let { "$it %" } ?: "sin lectura"
-            val msg = "Temperatura: $t · Humedad: $h"
-            respuestaVoz = msg
+            respuestaVoz = "Temperatura: $t · Humedad: $h"
             hablar("La temperatura es de $t y la humedad del $h")
             return
         }
         if (pideTemp) {
             val t = estado?.sensor?.temperatura?.let { "$it °C" } ?: "sin lectura"
-            val msg = "Temperatura actual: $t"
-            respuestaVoz = msg
+            respuestaVoz = "Temperatura actual: $t"
             hablar("La temperatura actual es de $t")
             return
         }
         if (pideHum) {
             val h = estado?.sensor?.humedad?.let { "$it %" } ?: "sin lectura"
-            val msg = "Humedad actual: $h"
-            respuestaVoz = msg
+            respuestaVoz = "Humedad actual: $h"
             hablar("La humedad actual es del $h")
             return
         }
         if (pideDist) {
             val d = estado?.sensor?.distancia_cm?.let { "$it cm" } ?: "sin lectura"
-            val msg = "Distancia actual: $d"
-            respuestaVoz = msg
+            respuestaVoz = "Distancia actual: $d"
             hablar("La distancia actual es de $d")
             return
         }
 
-        // 2. Control de Alarma PIR
         when {
             texto.contains("silencia") && texto.contains("alarma") -> {
                 scope.launch {
@@ -259,7 +455,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
             }
         }
 
-        // 3. Control de LEDs (Verde, Amarillo, Rojo, Blanco o Todos)
         val accionLed = when {
             listOf("enciende", "encender", "prende", "activa", "on").any { texto.contains(it) } -> "on"
             listOf("apaga", "apagar", "desactiva", "off").any { texto.contains(it) } -> "off"
@@ -294,7 +489,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
             return
         }
 
-        // 4. Parar música
         if (texto.contains("para la musica") || texto.contains("deten la musica") || texto.contains("quita la musica") || texto == "para" || texto == "stop") {
             respuestaVoz = "Música detenida"
             scope.launch {
@@ -306,7 +500,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
             return
         }
 
-        // 5. Reproducir música
         val esMusica = listOf("pon", "reproduc", "cancion", "musica").any { texto.contains(it) }
         if (esMusica) {
             respuestaVoz = "Reproduciendo: $textoOriginal"
@@ -321,7 +514,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
             return
         }
 
-        // Si no se reconoce la intención
         respuestaVoz = "Prueba: \"Enciende verde\", \"¿Qué temperatura hace?\" o \"Ponme...\""
         Toast.makeText(
             context,
@@ -330,7 +522,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         ).show()
     }
 
-    // Único launcher de voz para toda la app
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -369,7 +560,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
         }
     }
 
-    // Actualización continua en tiempo real cada 800 ms
     LaunchedEffect(ipActiva, intentoTrigger) {
         if (ipActiva.isBlank()) {
             conectando = false
@@ -434,11 +624,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Box(contentAlignment = Alignment.TopEnd) {
-                                    TabVectorIcon(
-                                        tab = tab,
-                                        color = colorTab,
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                                    TabVectorIcon(tab = tab, color = colorTab, modifier = Modifier.size(24.dp))
                                     if (mostrarAlerta) {
                                         Box(
                                             modifier = Modifier
@@ -469,19 +655,13 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                 .padding(innerPadding)
                 .background(fondoApp)
         ) {
-            // Barra superior con los 4 colores de Talento Digital
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth().height(5.dp)) {
                 Box(Modifier.weight(1f).fillMaxHeight().background(TalentoYellow))
                 Box(Modifier.weight(1f).fillMaxHeight().background(TalentoGreen))
                 Box(Modifier.weight(1f).fillMaxHeight().background(TalentoBlue))
                 Box(Modifier.weight(1f).fillMaxHeight().background(OnceRed))
             }
 
-            // Cabecera fija estilo Talento Digital · Fundación ONCE
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -501,19 +681,26 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                             fontSize = 26.sp
                         )
                         Text(
-                            text = "Fundación ONCE · ${tabActual.titulo}",
+                            text = "Fundación ONCE · ${tabActual.titulo} · @$usuarioActual",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = textoSecundario
                         )
                     }
-                    TrebolLogoBadge(arcColor = if (esModoOscuro) Color(0xFFB0B5C0) else TalentoAnthracite)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TextButton(onClick = onLogout) {
+                            Text("Salir", color = OnceRed, fontWeight = FontWeight.Bold)
+                        }
+                        TrebolLogoBadge(arcColor = if (esModoOscuro) Color(0xFFB0B5C0) else TalentoAnthracite)
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(thickness = 2.dp, color = OnceRed)
             }
 
-            // Contenido por sección
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -613,48 +800,24 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                             }
                         }
 
-                        // Tarjeta ÚNICA: Control por Voz
                         item {
                             BrandCard {
-                                Text(
-                                    text = "Control por Voz",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    color = textoPrincipal
-                                )
+                                Text("Control por Voz", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "LEDs, Música, Temperatura, Humedad y Alarma",
-                                    fontSize = 12.sp,
-                                    color = textoSecundario
-                                )
+                                Text("LEDs, Música, Temperatura, Humedad y Alarma", fontSize = 12.sp, color = textoSecundario)
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 val cancion = estado?.cancion_actual
                                 if (!cancion.isNullOrBlank()) {
-                                    Text(
-                                        text = "Sonando: $cancion",
-                                        color = TalentoGreen,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp
-                                    )
+                                    Text("Sonando: $cancion", color = TalentoGreen, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     Spacer(modifier = Modifier.height(4.dp))
                                 }
 
                                 if (ultimoComandoVoz != null) {
-                                    Text(
-                                        text = "Escuchado: \"$ultimoComandoVoz\"",
-                                        fontSize = 12.sp,
-                                        color = textoSecundario
-                                    )
+                                    Text("Escuchado: \"$ultimoComandoVoz\"", fontSize = 12.sp, color = textoSecundario)
                                 }
                                 if (respuestaVoz != null) {
-                                    Text(
-                                        text = respuestaVoz!!,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = TalentoBlue
-                                    )
+                                    Text(respuestaVoz!!, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TalentoBlue)
                                 }
 
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -672,10 +835,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                                 Toast.makeText(context, "Conecta primero a la Raspberry Pi", Toast.LENGTH_SHORT).show()
                                                 return@Button
                                             }
-                                            val permiso = ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.RECORD_AUDIO
-                                            )
+                                            val permiso = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
                                             if (permiso == PackageManager.PERMISSION_GRANTED) {
                                                 abrirMicrofonoUnificado()
                                             } else {
@@ -707,7 +867,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                             }
                         }
 
-                        // Sensores ambientales con colores del logo
                         item {
                             BrandCard {
                                 Row(
@@ -727,22 +886,13 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                     }
 
                     AppTab.CONTROL -> {
-                        // Control de los 4 LED (Verde, Amarillo, Rojo, Blanco)
                         item {
                             BrandCard {
-                                Text(
-                                    text = "Control de LED",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    color = textoPrincipal
-                                )
+                                Text("Control de LED", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 val ledsMap = estado?.leds ?: linkedMapOf(
-                                    "verde" to false,
-                                    "amarillo" to false,
-                                    "rojo" to false,
-                                    "blanco" to false
+                                    "verde" to false, "amarillo" to false, "rojo" to false, "blanco" to false
                                 )
                                 ledsMap.forEach { (nombre, encendido) ->
                                     val colorLed = when (nombre.lowercase()) {
@@ -754,9 +904,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                     }
 
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -766,27 +914,16 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                                     .size(16.dp)
                                                     .clip(CircleShape)
                                                     .background(if (encendido) colorLed else colorLed.copy(alpha = 0.25f))
-                                                    .border(
-                                                        width = 1.5.dp,
-                                                        color = if (nombre.lowercase() == "blanco") textoSecundario else colorLed,
-                                                        shape = CircleShape
-                                                    )
+                                                    .border(1.5.dp, if (nombre.lowercase() == "blanco") textoSecundario else colorLed, CircleShape)
                                             )
                                             Spacer(modifier = Modifier.width(12.dp))
-                                            Text(
-                                                text = "LED ${nombre.replaceFirstChar { it.uppercase() }}",
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = textoPrincipal
-                                            )
+                                            Text("LED ${nombre.replaceFirstChar { it.uppercase() }}", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = textoPrincipal)
                                         }
                                         Switch(
                                             checked = encendido,
                                             colors = SwitchDefaults.colors(
                                                 checkedThumbColor = if (nombre.lowercase() == "blanco" && esModoOscuro) DarkBg else Color.White,
-                                                checkedTrackColor = if (nombre.lowercase() == "blanco") {
-                                                    if (esModoOscuro) Color(0xFFE0E0E0) else TalentoAnthracite
-                                                } else colorLed,
+                                                checkedTrackColor = if (nombre.lowercase() == "blanco") (if (esModoOscuro) Color(0xFFE0E0E0) else TalentoAnthracite) else colorLed,
                                                 uncheckedThumbColor = Color.White,
                                                 uncheckedTrackColor = if (esModoOscuro) Color(0xFF3A3F4B) else Color(0xFFD0D5DD)
                                             ),
@@ -809,7 +946,6 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                             }
                         }
 
-                        // Alarma PIR (Control y estado en tiempo real)
                         item {
                             val armada = estado?.alarma_armada == true
                             val sonando = estado?.alarma_sonando == true
@@ -821,12 +957,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Alarma PIR",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 18.sp,
-                                            color = textoPrincipal
-                                        )
+                                        Text("Alarma PIR", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = when {
@@ -893,15 +1024,9 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                     }
 
                     AppTab.SISTEMA -> {
-                        // Sistema Raspberry Pi (CPU, RAM, Disco)
                         item {
                             BrandCard {
-                                Text(
-                                    text = "Sistema Raspberry Pi",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    color = textoPrincipal
-                                )
+                                Text("Sistema Raspberry Pi", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 val sys = estado?.sistema
@@ -911,27 +1036,16 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                     RecursoBarra("RAM", sys.ram_porcentaje, "${sys.ram_porcentaje}%", TalentoBlue)
                                     Spacer(modifier = Modifier.height(8.dp))
                                     val pctDisco = ((sys.disco_total_gb - sys.disco_libre_gb) / sys.disco_total_gb) * 100f
-                                    RecursoBarra(
-                                        "Disco Libre",
-                                        pctDisco,
-                                        "${sys.disco_libre_gb} GB libres / ${sys.disco_total_gb} GB",
-                                        TalentoYellow
-                                    )
+                                    RecursoBarra("Disco Libre", pctDisco, "${sys.disco_libre_gb} GB libres / ${sys.disco_total_gb} GB", TalentoYellow)
                                 } else {
                                     Text("Esperando datos del sistema...", color = textoSecundario)
                                 }
                             }
                         }
 
-                        // Dispositivos y Estadísticas
                         item {
                             BrandCard {
-                                Text(
-                                    text = "Dispositivos y Estadísticas",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    color = textoPrincipal
-                                )
+                                Text("Dispositivos y Estadísticas", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 val listaDisp = estado?.dispositivos ?: emptyList()
@@ -948,31 +1062,15 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                 } else {
                                     listaDisp.forEach { disp ->
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 6.dp),
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = disp.nombre,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = textoPrincipal
-                                                )
-                                                Text(
-                                                    text = disp.tipo,
-                                                    fontSize = 12.sp,
-                                                    color = textoSecundario
-                                                )
+                                                Text(disp.nombre, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = textoPrincipal)
+                                                Text(disp.tipo, fontSize = 12.sp, color = textoSecundario)
                                             }
-                                            Text(
-                                                text = disp.valor,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (disp.activo) TalentoGreen else textoSecundario
-                                            )
+                                            Text(disp.valor, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (disp.activo) TalentoGreen else textoSecundario)
                                         }
                                         HorizontalDivider(color = bordeTarjeta)
                                     }
@@ -982,14 +1080,8 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                     }
 
                     AppTab.HISTORIAL -> {
-                        // Historial de LED
                         item {
-                            Text(
-                                text = "Historial de LED",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                color = textoPrincipal
-                            )
+                            Text("Historial de LED", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = textoPrincipal)
                         }
 
                         val listaHistorial = estado?.historial ?: emptyList()
@@ -1006,18 +1098,12 @@ fun DashboardScreen(esModoOscuro: Boolean) {
                                     border = BorderStroke(1.dp, bordeTarjeta)
                                 ) {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column {
-                                            Text(
-                                                text = "LED ${log.led.uppercase()}",
-                                                fontWeight = FontWeight.Bold,
-                                                color = textoPrincipal
-                                            )
+                                            Text("LED ${log.led.uppercase()}", fontWeight = FontWeight.Bold, color = textoPrincipal)
                                             Text(log.fecha, fontSize = 12.sp, color = textoSecundario)
                                         }
                                         val colorEstado = if (log.accion == "ENCENDIDO") TalentoGreen else OnceRed
@@ -1034,11 +1120,7 @@ fun DashboardScreen(esModoOscuro: Boolean) {
 }
 
 @Composable
-fun TabVectorIcon(
-    tab: AppTab,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
+fun TabVectorIcon(tab: AppTab, color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1052,7 +1134,6 @@ fun TabVectorIcon(
                     lineTo(w * 0.86f, h * 0.48f)
                 }
                 drawPath(roof, color = color, style = stroke)
-
                 val body = Path().apply {
                     moveTo(w * 0.24f, h * 0.44f)
                     lineTo(w * 0.24f, h * 0.84f)
@@ -1060,73 +1141,28 @@ fun TabVectorIcon(
                     lineTo(w * 0.76f, h * 0.44f)
                 }
                 drawPath(body, color = color, style = stroke)
-
-                drawLine(
-                    color = color,
-                    start = Offset(w * 0.50f, h * 0.84f),
-                    end = Offset(w * 0.50f, h * 0.62f),
-                    strokeWidth = w * 0.085f,
-                    cap = StrokeCap.Round
-                )
+                drawLine(color = color, start = Offset(w * 0.50f, h * 0.84f), end = Offset(w * 0.50f, h * 0.62f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
             }
-
             AppTab.CONTROL -> {
                 val ys = listOf(h * 0.26f, h * 0.50f, h * 0.74f)
                 val knobs = listOf(w * 0.34f, w * 0.68f, w * 0.44f)
                 ys.forEachIndexed { i, y ->
-                    drawLine(
-                        color = color,
-                        start = Offset(w * 0.16f, y),
-                        end = Offset(w * 0.84f, y),
-                        strokeWidth = w * 0.075f,
-                        cap = StrokeCap.Round
-                    )
-                    drawCircle(
-                        color = color,
-                        radius = w * 0.10f,
-                        center = Offset(knobs[i], y)
-                    )
+                    drawLine(color = color, start = Offset(w * 0.16f, y), end = Offset(w * 0.84f, y), strokeWidth = w * 0.075f, cap = StrokeCap.Round)
+                    drawCircle(color = color, radius = w * 0.10f, center = Offset(knobs[i], y))
                 }
             }
-
             AppTab.SISTEMA -> {
                 val barWidth = w * 0.16f
                 val corner = CornerRadius(w * 0.04f, w * 0.04f)
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.16f, h * 0.52f),
-                    size = Size(barWidth, h * 0.32f),
-                    cornerRadius = corner
-                )
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.42f, h * 0.22f),
-                    size = Size(barWidth, h * 0.62f),
-                    cornerRadius = corner
-                )
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.68f, h * 0.38f),
-                    size = Size(barWidth, h * 0.46f),
-                    cornerRadius = corner
-                )
+                drawRoundRect(color = color, topLeft = Offset(w * 0.16f, h * 0.52f), size = Size(barWidth, h * 0.32f), cornerRadius = corner)
+                drawRoundRect(color = color, topLeft = Offset(w * 0.42f, h * 0.22f), size = Size(barWidth, h * 0.62f), cornerRadius = corner)
+                drawRoundRect(color = color, topLeft = Offset(w * 0.68f, h * 0.38f), size = Size(barWidth, h * 0.46f), cornerRadius = corner)
             }
-
             AppTab.HISTORIAL -> {
                 val ys = listOf(h * 0.28f, h * 0.50f, h * 0.72f)
                 ys.forEach { y ->
-                    drawCircle(
-                        color = color,
-                        radius = w * 0.055f,
-                        center = Offset(w * 0.20f, y)
-                    )
-                    drawLine(
-                        color = color,
-                        start = Offset(w * 0.36f, y),
-                        end = Offset(w * 0.84f, y),
-                        strokeWidth = w * 0.085f,
-                        cap = StrokeCap.Round
-                    )
+                    drawCircle(color = color, radius = w * 0.055f, center = Offset(w * 0.20f, y))
+                    drawLine(color = color, start = Offset(w * 0.36f, y), end = Offset(w * 0.84f, y), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
                 }
             }
         }
@@ -1141,10 +1177,7 @@ fun BrandCard(content: @Composable ColumnScope.() -> Unit) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            content = content
-        )
+        Column(modifier = Modifier.padding(16.dp), content = content)
     }
 }
 
@@ -1161,52 +1194,15 @@ fun TrebolLogoBadge(arcColor: Color) {
             val armThickness = w * 0.145f
             val gap = w * 0.015f
             val corner = CornerRadius(armThickness / 2f, armThickness / 2f)
-
-            drawRoundRect(
-                color = TalentoYellow,
-                topLeft = Offset(center.x - armLength - gap, center.y - armThickness / 2f),
-                size = Size(armLength, armThickness),
-                cornerRadius = corner
-            )
-            drawRoundRect(
-                color = TalentoGreen,
-                topLeft = Offset(center.x - armThickness / 2f, center.y - armLength - gap),
-                size = Size(armThickness, armLength),
-                cornerRadius = corner
-            )
-            drawRoundRect(
-                color = TalentoBlue,
-                topLeft = Offset(center.x - armThickness / 2f, center.y + gap),
-                size = Size(armThickness, armLength),
-                cornerRadius = corner
-            )
-            drawRoundRect(
-                color = OnceRed,
-                topLeft = Offset(center.x + gap, center.y - armThickness / 2f),
-                size = Size(armLength, armThickness),
-                cornerRadius = corner
-            )
+            drawRoundRect(TalentoYellow, Offset(center.x - armLength - gap, center.y - armThickness / 2f), Size(armLength, armThickness), corner)
+            drawRoundRect(TalentoGreen, Offset(center.x - armThickness / 2f, center.y - armLength - gap), Size(armThickness, armLength), corner)
+            drawRoundRect(TalentoBlue, Offset(center.x - armThickness / 2f, center.y + gap), Size(armThickness, armLength), corner)
+            drawRoundRect(OnceRed, Offset(center.x + gap, center.y - armThickness / 2f), Size(armLength, armThickness), corner)
         }
 
         val radius = w * 0.44f
-        drawArc(
-            color = arcColor,
-            startAngle = 48f,
-            sweepAngle = 312f,
-            useCenter = false,
-            topLeft = Offset(center.x - radius, center.y - radius),
-            size = Size(radius * 2f, radius * 2f),
-            style = Stroke(width = strokeAncho * 0.65f, cap = StrokeCap.Round)
-        )
-
-        drawCircle(
-            color = arcColor,
-            radius = strokeAncho * 0.72f,
-            center = Offset(
-                x = center.x + radius * 0.84f,
-                y = center.y + radius * 0.46f
-            )
-        )
+        drawArc(arcColor, 48f, 312f, false, Offset(center.x - radius, center.y - radius), Size(radius * 2f, radius * 2f), style = Stroke(strokeAncho * 0.65f, cap = StrokeCap.Round))
+        drawCircle(arcColor, strokeAncho * 0.72f, Offset(center.x + radius * 0.84f, center.y + radius * 0.46f))
     }
 }
 
@@ -1222,16 +1218,8 @@ fun SensorMetricCol(titulo: String, valor: String, acento: Color) {
 @Composable
 fun RecursoBarra(titulo: String, porcentaje: Float, textoDetalle: String, colorBarra: Color) {
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                titulo,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(titulo, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground)
             Text(textoDetalle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(modifier = Modifier.height(4.dp))
@@ -1239,10 +1227,7 @@ fun RecursoBarra(titulo: String, porcentaje: Float, textoDetalle: String, colorB
             progress = { (porcentaje / 100f).coerceIn(0f, 1f) },
             color = colorBarra,
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(CircleShape)
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
         )
     }
 }
